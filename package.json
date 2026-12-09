@@ -1,0 +1,9 @@
+{
+  "name": "engeen-ws-prototype",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@playwright/test": "1.65.2",
+    "centrifuge": "5.8.0"
+  }
+}

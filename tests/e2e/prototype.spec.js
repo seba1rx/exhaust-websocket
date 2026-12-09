@@ -1,0 +1,226 @@
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import https from 'node:https';
+
+const WS_PORT = process.env.WS_PORT;
+const URL_APP = `/?ws=${WS_PORT}`;
+const contexts = [];
+
+test.beforeEach(() => fs.rmSync(`${process.env.WS_VAR_DIR}/state.json`, { force: true }));
+test.afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())); });
+
+/** Un dispositivo = un contexto de navegador (su propio localStorage y cookies). */
+async function device(browser) {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: `http://localhost:${process.env.APP_PORT}` });
+    contexts.push(context);
+    return context;
+}
+
+async function open(context, user) {
+    const page = await context.newPage();
+    await page.goto(URL_APP);
+    await page.evaluate((u) => window.demo.login(u), user);
+    await connected(page);
+    return page;
+}
+
+const connected = (page) => expect(page.locator('#status')).toHaveText('conectado');
+const events = (page, type) => page.evaluate((t) => window.demo.events.filter((e) => e.type === t).map((e) => e.detail), type);
+const http = (page, method, path, body) => page.evaluate(([m, p, b]) => window.demo.http(m, p, b), [method, path, body]);
+const tabs = async (page) => (await http(page, 'GET', '/tabs')).body.tabs;
+const tabId = (page) => page.evaluate(() => window.demo.tabId);
+
+test.describe('aislamiento por tenant', () => {
+    test('un aviso llega a su tenant y a ningún otro; el RPC usa el tenant autenticado', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        const beto = await open(await device(browser), 'acme.beto');
+        const carla = await open(await device(browser), 'globex.carla');
+
+        await http(ana, 'POST', '/notify', { text: 'solo acme' });
+        await expect.poll(() => events(beto, 'publication')).toHaveLength(1);
+        await ana.waitForTimeout(500);
+        expect(await events(carla, 'publication')).toHaveLength(0);
+
+        // aunque el navegador pida otro tenant, PHP responde con el suyo
+        const data = await ana.evaluate(async () => (await window.demo.client.rpc('tenant.data', { tenant: 'globex' })).data);
+        expect(data).toEqual({ tenant: 'acme', data: 'ventas de ACME: 100' });
+    });
+
+    test('el navegador no puede suscribirse ni publicar en canales por su cuenta', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        const carla = await open(await device(browser), 'globex.carla');
+
+        const subscribe = await ana.evaluate(() => new Promise((resolve) => {
+            const sub = window.demo.client.newSubscription('tenant:globex');
+            sub.on('subscribed', () => resolve('subscribed'));
+            sub.on('unsubscribed', (ctx) => resolve(ctx.code));
+            sub.subscribe();
+        }));
+        expect(subscribe).toBe(103); // permission denied
+
+        for (const channel of ['tenant:globex', 'tenant:acme']) {
+            const code = await ana.evaluate((c) => window.demo.client.publish(c, { type: 'notice' }).then(() => 0, (e) => e.code), channel);
+            expect(code).toBe(103);
+        }
+        for (const call of ['presence', 'history']) {
+            const code = await ana.evaluate((m) => window.demo.client[m]('user:globex.carla').then(() => 0, (e) => e.code), call);
+            expect(code).not.toBe(0);
+        }
+        expect(await events(carla, 'publication')).toHaveLength(0);
+    });
+});
+
+test.describe('fronteras del servidor', () => {
+    test('las rutas proxy rechazan a quien no es Centrifugo', async ({ request }) => {
+        for (const path of ['/centrifugo/connect', '/centrifugo/refresh', '/centrifugo/rpc']) {
+            const res = await request.post(path, {
+                headers: { 'X-Proxy-Secret': 'adivinado' },
+                data: { user: 'globex.carla', method: 'tenant.data', meta: { ver: 0 } },
+            });
+            expect(res.status()).toBe(403);
+        }
+    });
+
+    test('la API de administración no está en el puerto público', async ({ request }) => {
+        const key = JSON.parse(fs.readFileSync(`${process.env.WS_VAR_DIR}/secrets.json`)).api_key;
+        const options = { headers: { 'X-API-Key': key }, data: {} };
+        expect((await request.post(`https://localhost:${WS_PORT}/api/info`, options)).status()).toBe(404);
+        expect((await request.post(`http://127.0.0.1:${process.env.WS_INTERNAL_PORT}/api/info`, options)).status()).toBe(200);
+    });
+
+    test('wss rechaza un Origin ajeno', async () => {
+        const upgrade = (origin) => new Promise((resolve, reject) => {
+            const req = https.request({
+                host: 'localhost', port: WS_PORT, path: '/connection/websocket', rejectUnauthorized: false,
+                headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', Origin: origin },
+            });
+            req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+            req.on('response', (res) => resolve(res.statusCode));
+            req.on('error', reject);
+            req.end();
+        });
+        expect(await upgrade(`http://localhost:${process.env.APP_PORT}`)).toBe(101);
+        expect(await upgrade('https://atacante.example')).toBe(403);
+    });
+
+    test('un ticket falsificado no conecta', async ({ browser }) => {
+        const page = await (await device(browser)).newPage();
+        await page.goto(URL_APP);
+        const code = await page.evaluate(() => new Promise((resolve) => {
+            const forged = btoa(JSON.stringify({ user: 'globex.carla', tab: 'x', device: 'x', ver: 0, exp: 9999999999 })) + '.00';
+            const client = new Centrifuge(window.demo.wsUrl, { data: { ticket: forged } });
+            client.on('connected', () => resolve('connected'));
+            client.on('disconnected', (ctx) => resolve(ctx.code));
+            client.connect();
+        }));
+        expect(code).toBe(4501);
+    });
+});
+
+test.describe('llamada del servidor al navegador', () => {
+    test('el servidor recibe la respuesta del tab que eligió', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        const res = await http(ana, 'POST', '/call', { tab: await tabId(ana), method: 'tab.sum', params: { a: 2, b: 3 } });
+        expect(res.status).toBe(200);
+        expect(res.body.result).toBe(5);
+    });
+
+    test('otra conexión no puede contestar, ni contestar dos veces; sin respuesta vence', async ({ browser }) => {
+        const context = await device(browser);
+        const first = await open(context, 'acme.ana');
+        const second = await open(context, 'acme.ana');
+
+        // el tab llamado deja de atender; el otro intenta contestar con el id robado
+        await first.evaluate(() => { window.demo.client.removeAllListeners('publication'); window.demo.client.on('publication', (p) => { window.stolen = p.data.id; }); });
+        const pending = http(second, 'POST', '/call', { tab: await tabId(first), method: 'tab.state' });
+        await expect.poll(() => first.evaluate(() => window.stolen)).toBeTruthy();
+        const id = await first.evaluate(() => window.stolen);
+        const answer = (page) => page.evaluate((i) => window.demo.client.rpc('call.reply', { id: i, result: 'x' }).then(() => 0, (e) => e.code), id);
+
+        expect(await answer(second)).toBe(403);
+        expect(await answer(first)).toBe(0);
+        expect(await answer(first)).toBe(403);
+        expect((await pending).body.result).toBe('x');
+
+        const silent = await http(second, 'POST', '/call', { tab: await tabId(first), method: 'tab.state' });
+        expect(silent.status).toBe(504);
+    });
+});
+
+test.describe('una credencial, un dispositivo', () => {
+    test('el segundo dispositivo expulsa al primero, que no vuelve a entrar', async ({ browser }) => {
+        const first = await open(await device(browser), 'acme.ana');
+        const stale = (await http(first, 'POST', '/ticket', { tab: await tabId(first) })).body.ticket;
+        const second = await open(await device(browser), 'acme.ana');
+
+        await expect(first.locator('#status')).toHaveText('sesión reemplazada o cerrada');
+        expect((await events(first, 'disconnected')).at(-1).code).toBe(4501);
+
+        // ni por HTTP, ni pidiendo otro ticket, ni con uno guardado de antes
+        expect((await http(first, 'GET', '/me')).body.error).toBe('session_replaced');
+        expect((await http(first, 'POST', '/ticket', { tab: 'abcdefgh' })).status).toBe(401);
+        const code = await first.evaluate((ticket) => new Promise((resolve) => {
+            const client = new Centrifuge(window.demo.wsUrl, { data: { ticket } });
+            client.on('connected', () => resolve('connected'));
+            client.on('disconnected', (ctx) => resolve(ctx.code));
+            client.connect();
+        }), stale);
+        expect(code).toBe(4501);
+        await connected(second);
+    });
+
+    test('otro tab del mismo dispositivo no expulsa a nadie', async ({ browser }) => {
+        const context = await device(browser);
+        const first = await open(context, 'acme.ana');
+        await open(context, 'acme.ana');
+        await first.waitForTimeout(500);
+        await connected(first);
+    });
+
+    test('si la desconexión por API fallara, la renovación igual expulsa', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        // se sube la versión sin llamar a Centrifugo
+        fs.writeFileSync(`${process.env.WS_VAR_DIR}/state.json`, JSON.stringify({ leases: { 'acme.ana': { version: 9, device: 'otro' } }, calls: {} }));
+        await expect(ana.locator('#status')).not.toHaveText('conectado', { timeout: 40_000 });
+    });
+});
+
+test.describe('tabs', () => {
+    test('el servidor ve cada tab y deja de verlo al cerrarse, sin que el navegador avise', async ({ browser }) => {
+        const context = await device(browser);
+        const first = await open(context, 'acme.ana');
+        const second = await open(context, 'acme.ana');
+        const secondId = await tabId(second);
+        await expect.poll(() => tabs(first)).toHaveLength(2);
+
+        await second.close({ runBeforeUnload: false });
+        await expect.poll(() => tabs(first)).not.toContain(secondId);
+    });
+
+    test('un tab duplicado recibe un id propio', async ({ browser }) => {
+        const context = await device(browser);
+        const first = await open(context, 'acme.ana');
+        const copy = await context.newPage();
+        await copy.goto(URL_APP);
+        await copy.evaluate((id) => sessionStorage.setItem('tab', id), await tabId(first));
+        await copy.evaluate(() => window.demo.login('acme.ana'));
+        await connected(copy);
+        expect(await tabId(copy)).not.toBe(await tabId(first));
+    });
+
+    // Page.setWebLifecycleState no congela en Chromium headless (los timers siguen), así que se
+    // bloquea el hilo: para el servidor es lo mismo, un tab que no contesta los pings.
+    test('un tab que deja de ejecutar sale de la presencia y vuelve con el mismo id', async ({ browser }) => {
+        const context = await device(browser);
+        const watcher = await open(context, 'acme.ana');
+        const sleeper = await open(context, 'acme.ana');
+        const id = await tabId(sleeper);
+
+        const asleep = sleeper.evaluate(() => { const end = Date.now() + 12_000; while (Date.now() < end); });
+        await expect.poll(() => tabs(watcher), { timeout: 11_000 }).not.toContain(id);
+
+        await asleep;
+        await expect.poll(() => tabs(watcher), { timeout: 20_000 }).toContain(id);
+        expect(await tabId(sleeper)).toBe(id);
+    });
+});
