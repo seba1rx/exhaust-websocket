@@ -1,5 +1,5 @@
 {
-  "name": "engeen-ws-prototype",
+  "name": "exhaust-websocket-prototype",
   "private": true,
   "type": "module",
   "dependencies": {

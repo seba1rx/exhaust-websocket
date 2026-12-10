@@ -28,7 +28,7 @@ localStorage.setItem('device', device);
 
 // Al duplicar un tab se copia sessionStorage: se pregunta a los demás si el id está en uso.
 async function claimTabId() {
-    const bus = new BroadcastChannel('engeen-ws-tabs');
+    const bus = new BroadcastChannel('exhaust-websocket-tabs');
     let id = sessionStorage.getItem('tab') ?? newId();
     const taken = await new Promise((resolve) => {
         bus.onmessage = (e) => e.data.type === 'taken' && e.data.id === id && resolve(true);
