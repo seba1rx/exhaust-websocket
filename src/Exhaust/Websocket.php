@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ExhaustWebsocket\Exhaust;
 
 use Exhaust\Http\Pipeline;
+use Exhaust\Scheduling\Schedule;
 
 /**
  * Punto de acceso estático a los servicios, como `Tenant` o `Queue` en exhaust: los controladores y middlewares de
@@ -33,6 +34,18 @@ final class Websocket
     public static function services(): Services
     {
         return self::$services ?? throw new \LogicException('ExhaustWebsocket is not configured: call Websocket::use() in bootstrap.php');
+    }
+
+    /**
+     * Registra `websocket:maintain` cada minuto en el planificador de la app (`Kernel::schedule`). El comando también
+     * debe añadirse al `Kernel` (`add(new MaintainCommand())`).
+     *
+     * @param Schedule $schedule Planificador de exhaust.
+     * @return void
+     */
+    public static function schedule(Schedule $schedule): void
+    {
+        $schedule->command('websocket:maintain')->everyMinute()->withoutOverlapping();
     }
 
     /**

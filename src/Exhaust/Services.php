@@ -11,6 +11,7 @@ use ExhaustWebsocket\Contracts\CallStore;
 use ExhaustWebsocket\Contracts\LeaseStore;
 use ExhaustWebsocket\Contracts\Server;
 use ExhaustWebsocket\Contracts\TicketIssuer;
+use ExhaustWebsocket\Maintenance\Housekeeping;
 use ExhaustWebsocket\Outbox\Publisher;
 use ExhaustWebsocket\Pdo\PdoCallStore;
 use ExhaustWebsocket\Pdo\PdoLeaseStore;
@@ -42,7 +43,8 @@ final readonly class Services
      * @param string $proxySecret Secreto que Centrifugo envía a las rutas proxy.
      * @param TabRegistry|null $tabs Registro de tabs («visto por última vez»).
      * @param TabLiveness|null $liveness Estado de cada tab según el registro.
-     * @param TabReaper|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
+     * @param TabReaper     * @param Housekeeping|null $housekeeping Tareas periódicas (outbox, llamadas vencidas, tabs viejos).
+|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
      */
     public function __construct(
         public TicketIssuer $tickets,
@@ -58,6 +60,7 @@ final readonly class Services
         public ?TabRegistry $tabs = null,
         public ?TabLiveness $liveness = null,
         public ?TabReaper $reaper = null,
+        public ?Housekeeping $housekeeping = null,
     ) {
     }
 
@@ -81,14 +84,16 @@ final readonly class Services
         $callTtl = $config['call_ttl'] ?? 5;
         $refresh = $config['refresh_seconds'] ?? 60;
         $tabs = new PdoTabRegistry($pdo, $prefix);
-        $liveness = new TabLiveness($tabs, $refresh, $config['tab_grace_seconds'] ?? 3600);
+        $grace = $config['tab_grace_seconds'] ?? 3600;
+        $liveness = new TabLiveness($tabs, $refresh, $grace);
+        $publisher = new Publisher($server, new PdoOutbox($pdo, $prefix), logger: $logger);
 
         return new self(
             $tickets,
             $leases,
             $calls,
             $server,
-            new Publisher($server, new PdoOutbox($pdo, $prefix), logger: $logger),
+            $publisher,
             new AccessService($leases, $server, $logger),
             new CallService($server, $calls, $callTtl),
             new ProxyHandler($tickets, $leases, $calls, $rpc, $refresh, static fn (string $tenant, callable $fn): mixed => Tenant::run($tenant, $fn), logger: $logger, tabs: $tabs),
@@ -97,6 +102,8 @@ final readonly class Services
             $tabs,
             $liveness,
             new TabReaper($liveness, $tabs),
+            // se conserva el doble de la gracia: un tab podado ya no puede marcarse como vencido
+            new Housekeeping($publisher, $calls, $tabs, 2 * $grace),
         );
     }
 }
