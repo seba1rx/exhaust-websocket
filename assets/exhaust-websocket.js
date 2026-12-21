@@ -172,7 +172,8 @@
         async _recover() {
             if (typeof this.options.recover !== 'function') return;
             const gen = ++this._recoverGen;
-            this._held = [];
+            // una reconexión que llega a mitad de otra recuperación hereda lo ya retenido: nada se pierde
+            this._held ??= [];
             const retries = this.options.recoverRetries ?? 3;
             const wait = this.options.recoverRetryMs ?? 500;
             let state;
@@ -184,6 +185,7 @@
                     state = await this.options.recover();
                     ok = true;
                 } catch (error) {
+                    if (gen !== this._recoverGen) return;
                     if (FINAL_CODES.includes(error?.status)) {
                         this.stopped = true;
                         this.client.disconnect();

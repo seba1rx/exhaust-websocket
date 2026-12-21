@@ -249,3 +249,23 @@ test('stop() cancela una recuperación en curso', async () => {
     await tick();
     assert.equal(types().includes('recovered'), false);
 });
+
+test('una reconexión a mitad de una recuperación conserva los avisos ya retenidos, en orden', async () => {
+    const first = deferred();
+    const second = deferred();
+    const queue = [first, second];
+    const { ws, events } = make({ options: { recover: () => queue.shift().promise } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    await FakeCentrifuge.last.fire('publication', { channel: 'c', data: { n: 1, _mid: 'a' } });
+    await FakeCentrifuge.last.fire('publication', { channel: 'c', data: { n: 2, _mid: 'b' } });
+    FakeCentrifuge.last.fire('connected', {});
+    await FakeCentrifuge.last.fire('publication', { channel: 'c', data: { n: 3, _mid: 'c' } });
+    first.resolve({ v: 'viejo' });
+    await tick();
+    assert.equal(events.some(([t]) => t === 'publication'), false, 'sigue reteniendo hasta la recuperación vigente');
+    second.resolve({ v: 'nuevo' });
+    await tick();
+    assert.deepEqual(events.filter(([t]) => t === 'publication').map(([, d]) => d.data.n), [1, 2, 3]);
+});
