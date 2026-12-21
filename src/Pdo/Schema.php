@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ExhaustWebsocket\Pdo;
+
+/** Tablas del package (MySQL/MariaDB). Una migración de la app las ejecuta; el package no migra por su cuenta. */
+final class Schema
+{
+    /**
+     * @param string $prefix Prefijo de las tablas.
+     * @return list<string> Sentencias `CREATE TABLE IF NOT EXISTS`, en orden.
+     */
+    public static function create(string $prefix = 'ws_'): array
+    {
+        return [
+            "CREATE TABLE IF NOT EXISTS {$prefix}leases (
+                user_key VARCHAR(130) NOT NULL PRIMARY KEY,
+                version INT UNSIGNED NOT NULL DEFAULT 0,
+                device VARCHAR(64) NULL
+            ) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS {$prefix}calls (
+                id CHAR(32) NOT NULL PRIMARY KEY,
+                user_key VARCHAR(130) NOT NULL,
+                client VARCHAR(100) NOT NULL,
+                expires_at BIGINT UNSIGNED NOT NULL,
+                replied TINYINT(1) NOT NULL DEFAULT 0,
+                result MEDIUMTEXT NULL,
+                INDEX {$prefix}calls_expires (expires_at)
+            ) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS {$prefix}outbox (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                channel VARCHAR(250) NOT NULL,
+                payload MEDIUMTEXT NOT NULL,
+                attempts INT UNSIGNED NOT NULL DEFAULT 0,
+                available_at BIGINT UNSIGNED NOT NULL,
+                INDEX {$prefix}outbox_due (available_at)
+            ) ENGINE=InnoDB",
+        ];
+    }
+
+    /**
+     * @param string $prefix Prefijo de las tablas.
+     * @return list<string> Sentencias `DROP TABLE IF EXISTS`.
+     */
+    public static function drop(string $prefix = 'ws_'): array
+    {
+        return array_map(static fn (string $t): string => "DROP TABLE IF EXISTS {$prefix}{$t}", ['leases', 'calls', 'outbox']);
+    }
+}

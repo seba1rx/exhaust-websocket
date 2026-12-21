@@ -1,0 +1,174 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ExhaustWebsocket\Proxy;
+
+use ExhaustWebsocket\Channels;
+use ExhaustWebsocket\Contracts\CallStore;
+use ExhaustWebsocket\Contracts\LeaseStore;
+use ExhaustWebsocket\Contracts\TicketIssuer;
+use ExhaustWebsocket\Identity;
+use ExhaustWebsocket\Support\Clock;
+use ExhaustWebsocket\Support\SystemClock;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+
+/**
+ * Lógica de las tres rutas que llama Centrifugo (connect, refresh, rpc). Recibe el cuerpo ya decodificado y
+ * devuelve la respuesta como arreglo; la verificación del secreto compartido y el HTTP son de la capa de rutas.
+ */
+final class ProxyHandler
+{
+    /** Código de desconexión definitivo: el cliente oficial no reconecta con 4500-4999. */
+    public const SESSION_REPLACED = 4501;
+
+    /** @var \Closure(string, callable): mixed */
+    private readonly \Closure $tenantRunner;
+
+    /**
+     * @param TicketIssuer $tickets Verifica el ticket de conexión.
+     * @param LeaseStore $leases Versión de credencial vigente.
+     * @param CallStore $calls Respuestas a llamadas del servidor.
+     * @param RpcRegistry $rpc Métodos permitidos.
+     * @param int $refreshSeconds Cada cuánto debe renovarse una conexión (la renovación pasa por PHP).
+     * @param callable(string, callable): mixed|null $tenantRunner Ejecuta un callback con el tenant fijado
+     *        (en exhaust, `Tenant::run`); por defecto lo ejecuta sin más.
+     * @param Clock $clock Fuente de la hora.
+     * @param LoggerInterface $logger Registro; nunca recibe tickets ni datos de RPC.
+     */
+    public function __construct(
+        private readonly TicketIssuer $tickets,
+        private readonly LeaseStore $leases,
+        private readonly CallStore $calls,
+        private readonly RpcRegistry $rpc,
+        private readonly int $refreshSeconds = 60,
+        ?callable $tenantRunner = null,
+        private readonly Clock $clock = new SystemClock(),
+        private readonly LoggerInterface $logger = new NullLogger(),
+    ) {
+        $this->tenantRunner = $tenantRunner !== null
+            ? \Closure::fromCallable($tenantRunner)
+            : static fn (string $tenant, callable $fn): mixed => $fn();
+    }
+
+    /**
+     * @param string $action `connect`, `refresh` o `rpc`.
+     * @param array<string, mixed> $body Cuerpo que envió Centrifugo.
+     * @return array<string, mixed>|null La respuesta para Centrifugo, o null si la acción no existe (404).
+     */
+    public function handle(string $action, array $body): ?array
+    {
+        return match ($action) {
+            'connect' => $this->connect($body),
+            'refresh' => $this->refresh($body),
+            'rpc' => $this->rpc($body),
+            default => null,
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $body Cuerpo de connect.
+     * @return array<string, mixed>
+     */
+    private function connect(array $body): array
+    {
+        $data = $body['data'] ?? null;
+        $ticket = is_array($data) && is_string($data['ticket'] ?? null) ? $data['ticket'] : '';
+        $claims = $this->tickets->verify($ticket);
+        if ($claims === null || $claims->version !== $this->leases->version($claims->who)) {
+            return $this->gone();
+        }
+        return ['result' => [
+            'user' => $claims->who->key(),
+            'expire_at' => $this->clock->now() + $this->refreshSeconds,
+            'info' => ['tab' => $claims->tab, 'device' => $claims->device],
+            'meta' => ['tab' => $claims->tab, 'ver' => $claims->version],
+            // el equivalente al realm: el navegador no elige canales
+            'channels' => [
+                Channels::tenant($claims->who->tenant),
+                Channels::user($claims->who),
+                Channels::tab($claims->who, $claims->tab),
+            ],
+        ]];
+    }
+
+    /**
+     * @param array<string, mixed> $body Cuerpo de refresh.
+     * @return array<string, mixed>
+     */
+    private function refresh(array $body): array
+    {
+        if ($this->identityOf($body) === null) {
+            return ['result' => ['expired' => true]];
+        }
+        return ['result' => ['expire_at' => $this->clock->now() + $this->refreshSeconds]];
+    }
+
+    /**
+     * @param array<string, mixed> $body Cuerpo de rpc.
+     * @return array<string, mixed>
+     */
+    private function rpc(array $body): array
+    {
+        $who = $this->identityOf($body);
+        if ($who === null) {
+            return $this->gone();
+        }
+        $client = is_string($body['client'] ?? null) ? $body['client'] : '';
+        $tab = is_string($body['meta']['tab'] ?? null) ? $body['meta']['tab'] : '';
+        $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+        $method = is_string($body['method'] ?? null) ? $body['method'] : '';
+
+        if ($method === 'call.reply') {
+            $accepted = $this->calls->reply(is_string($data['id'] ?? null) ? $data['id'] : '', $who, $client, $data['result'] ?? null, $this->clock->now());
+            return $accepted ? ['result' => ['data' => ['ok' => true]]] : $this->error(403, 'call_rejected');
+        }
+        $handler = $this->rpc->find($method);
+        if ($handler === null) {
+            return $this->error(404, 'method_not_found');
+        }
+        try {
+            // el tenant sale de la identidad verificada; nada de lo que mande el navegador lo cambia
+            $result = ($this->tenantRunner)($who->tenant, static fn (): mixed => $handler(new RpcContext($who, $tab, $client), $data));
+        } catch (\Throwable $e) {
+            // sin datos de la llamada en el log ni en la respuesta
+            $this->logger->error('RPC handler failed', ['method' => $method, 'exception' => $e::class]);
+            return $this->error(500, 'internal');
+        }
+        return ['result' => ['data' => $result]];
+    }
+
+    /**
+     * Identidad de una conexión ya establecida, o null si su credencial fue reemplazada.
+     * Segunda barrera además de la desconexión por API: una conexión vieja no se renueva ni opera.
+     *
+     * @param array<string, mixed> $body Cuerpo de refresh o rpc.
+     * @return Identity|null
+     */
+    private function identityOf(array $body): ?Identity
+    {
+        $who = Identity::fromKey(is_string($body['user'] ?? null) ? $body['user'] : '');
+        $version = $body['meta']['ver'] ?? null;
+        if ($who === null || !is_int($version) || $version !== $this->leases->version($who)) {
+            return null;
+        }
+        return $who;
+    }
+
+    /** @return array<string, mixed> */
+    private function gone(): array
+    {
+        return ['disconnect' => ['code' => self::SESSION_REPLACED, 'reason' => 'session_replaced']];
+    }
+
+    /**
+     * @param int $code Código de error.
+     * @param string $message Mensaje corto.
+     * @return array<string, mixed>
+     */
+    private function error(int $code, string $message): array
+    {
+        return ['error' => ['code' => $code, 'message' => $message]];
+    }
+}

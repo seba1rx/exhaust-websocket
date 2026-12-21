@@ -1,0 +1,36 @@
+{
+    "name": "seba1rx/exhaust-websocket",
+    "description": "Websockets for exhaust/engeen apps on top of Centrifugo (free edition)",
+    "type": "library",
+    "license": "proprietary",
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "require": {
+        "php": ">=8.4",
+        "ext-curl": "*",
+        "ext-hash": "*",
+        "ext-json": "*",
+        "ext-pdo": "*",
+        "psr/log": "^3.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.1",
+        "seba1rx/exhaust": "@dev"
+    },
+    "autoload": {
+        "psr-4": { "ExhaustWebsocket\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "ExhaustWebsocket\\Tests\\": "tests/php/", "Demo\\": "demo/src/" }
+    },
+    "config": { "sort-packages": true },
+    "repositories": {
+        "exhaust": {
+            "type": "path",
+            "url": "../../exhaust",
+            "options": {
+                "symlink": true
+            }
+        }
+    }
+}
