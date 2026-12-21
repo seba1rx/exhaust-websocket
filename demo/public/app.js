@@ -1,5 +1,5 @@
-// Cliente del prototipo. window.demo expone lo que usan las pruebas.
-const demo = window.demo = { events: [], client: null, tabId: null };
+// Demo sobre el package: usa el cliente de ExhaustWebsocket. window.demo expone lo que usan las pruebas.
+const demo = window.demo = { events: [], client: null, tabId: null, csrf: null };
 const $ = (id) => document.getElementById(id);
 
 function log(type, detail) {
@@ -18,71 +18,42 @@ async function http(method, path, body) {
 }
 demo.http = http;
 
-function newId() {
-    return crypto.randomUUID();
-}
+const device = ExhaustWebsocket.deviceId();
+demo.wsUrl = `wss://localhost:${new URLSearchParams(location.search).get('ws') ?? 8443}/connection/websocket`;
 
-// El dispositivo es el navegador (localStorage); el tab es sessionStorage.
-const device = localStorage.getItem('device') ?? newId();
-localStorage.setItem('device', device);
+// Lo que el servidor puede llamar en este tab: lista cerrada, nunca eval.
+const ws = new ExhaustWebsocket({
+    url: demo.wsUrl,
+    ticketUrl: '/websocket/ticket',
+    headers: () => (demo.csrf ? { 'X-CSRF-Token': demo.csrf } : {}),
+    methods: {
+        'tab.state': () => ({ title: document.title, visibility: document.visibilityState }),
+        'tab.sum': ({ a, b }) => a + b,
+    },
+    minReconnectDelay: 200,
+    maxReconnectDelay: 1000,
+});
+demo.ws = ws;
 
-// Al duplicar un tab se copia sessionStorage: se pregunta a los demás si el id está en uso.
-async function claimTabId() {
-    const bus = new BroadcastChannel('exhaust-websocket-tabs');
-    let id = sessionStorage.getItem('tab') ?? newId();
-    const taken = await new Promise((resolve) => {
-        bus.onmessage = (e) => e.data.type === 'taken' && e.data.id === id && resolve(true);
-        bus.postMessage({ type: 'who', id });
-        setTimeout(() => resolve(false), 150);
-    });
-    if (taken) id = newId();
-    sessionStorage.setItem('tab', id);
-    bus.onmessage = (e) => e.data.type === 'who' && e.data.id === id && bus.postMessage({ type: 'taken', id });
-    return id;
-}
-
-// Métodos que el servidor puede llamar. Lista cerrada: nunca eval.
-const methods = {
-    'tab.state': () => ({ title: document.title, visibility: document.visibilityState }),
-    'tab.sum': ({ a, b }) => a + b,
-};
+ws.addEventListener('connected', (e) => { demo.clientId = e.detail.client; $('status').textContent = 'conectado'; log('connected'); });
+ws.addEventListener('connecting', () => { $('status').textContent = 'conectando'; });
+ws.addEventListener('disconnected', (e) => {
+    $('status').textContent = e.detail.code === 4501 ? 'sesión reemplazada o cerrada' : 'desconectado';
+    log('disconnected', e.detail);
+});
+ws.addEventListener('unauthorized', (e) => {
+    $('status').textContent = 'sesión reemplazada o cerrada';
+    log('ticket_refused', e.detail.status);
+});
+ws.addEventListener('publication', (e) => log('publication', e.detail));
+ws.addEventListener('unavailable', () => log('websocket_unavailable'));
+ws.addEventListener('available', () => log('websocket_available'));
 
 async function connect() {
-    demo.client?.disconnect();
-    demo.tabId ??= await claimTabId();
+    await ws.start();
+    demo.client = ws.client;
+    demo.tabId = ws.tabId;
     $('tab').textContent = demo.tabId.slice(0, 8);
-
-    // un ticket nuevo en cada intento: así PHP vuelve a decidir en cada reconexión
-    const ticket = async () => {
-        const res = await http('POST', '/websocket/ticket', { tab: demo.tabId });
-        if (res.status === 401 || res.status === 419) { // sesión terminada o reemplazada: respuesta definitiva, no se reintenta
-            log('ticket_refused', res.body.error);
-            demo.client.disconnect();
-            throw new Error('unauthorized');
-        }
-        return { ticket: res.body.ticket };
-    };
-
-    const client = new Centrifuge(demo.wsUrl, { getData: ticket, minReconnectDelay: 200, maxReconnectDelay: 1000 });
-    demo.client = client;
-
-    client.on('connected', (ctx) => { demo.clientId = ctx.client; $('status').textContent = 'conectado'; log('connected'); });
-    client.on('connecting', () => { $('status').textContent = 'conectando'; });
-    client.on('disconnected', (ctx) => {
-        $('status').textContent = ctx.code === 4501 ? 'sesión reemplazada o cerrada' : 'desconectado';
-        log('disconnected', { code: ctx.code, reason: ctx.reason });
-    });
-    const seen = new Set();
-    client.on('publication', async ({ channel, data }) => {
-        // la entrega es «al menos una vez»: un reintento puede repetir un mensaje, y `_mid` lo identifica
-        if (data._mid && seen.has(data._mid)) return;
-        data._mid && seen.add(data._mid);
-        log('publication', { channel, data });
-        if (data.type !== 'call') return;
-        const method = Object.hasOwn(methods, data.method) ? methods[data.method] : null;
-        await client.rpc('call.reply', { id: data.id, result: method ? method(data.params ?? {}) : { error: 'unknown_method' } });
-    });
-    client.connect();
 }
 
 demo.login = async (user, password = 'demo') => {
@@ -107,5 +78,3 @@ $('data').addEventListener('click', async () => log('rpc', (await demo.client.rp
 $('notify').addEventListener('click', () => http('POST', '/notify', { text: `hola de ${$('user').textContent}` }));
 $('call').addEventListener('click', async () => log('server_call', (await http('POST', '/call', { tab: demo.tabId, method: 'tab.state' })).body));
 $('logout').addEventListener('click', () => http('POST', '/logout', {}));
-
-demo.wsUrl = `wss://localhost:${new URLSearchParams(location.search).get('ws') ?? 8443}/connection/websocket`;
