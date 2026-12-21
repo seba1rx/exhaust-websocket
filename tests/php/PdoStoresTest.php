@@ -161,4 +161,23 @@ final class PdoStoresTest extends TestCase
         $this->assertSame(['result' => 'privado'], $calls->result('c1', $ana));
         $this->assertNull($calls->result('c1', new Identity('globex', 'ana')));
     }
+    public function testTabRegistryKeepsTheLatestSightingPerUserAndTab(): void
+    {
+        $registry = new \ExhaustWebsocket\Pdo\PdoTabRegistry($this->pdo, self::PREFIX);
+        $ana = new Identity('acme', 'ana');
+        $this->assertNull($registry->lastActivity());
+        $registry->touch($ana, 'tab-1', 'device-aaaa', 100);
+        $registry->touch($ana, 'tab-1', 'device-aaaa', 90);
+        $registry->touch($ana, 'tab-2', 'device-aaaa', 120);
+        $registry->touch(new Identity('globex', 'ana'), 'tab-1', 'device-bbbb', 50);
+
+        $this->assertSame(100, $registry->lastSeen($ana, 'tab-1'), 'una renovación tardía no retrocede la hora');
+        $this->assertSame(['tab-1' => 100, 'tab-2' => 120], $registry->tabsOf($ana));
+        $this->assertSame(50, $registry->lastSeen(new Identity('globex', 'ana'), 'tab-1'));
+        $this->assertSame(120, $registry->lastActivity());
+
+        $this->assertSame(1, $registry->purge(60));
+        $registry->forget($ana, 'tab-1');
+        $this->assertSame(['tab-2' => 120], $registry->tabsOf($ana));
+    }
 }

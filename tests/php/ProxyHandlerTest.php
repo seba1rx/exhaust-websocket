@@ -165,6 +165,41 @@ final class ProxyHandlerTest extends TestCase
         $this->assertSame(403, $reply['error']['code']);
     }
 
+    public function testConnectAndRefreshRecordTheTabAsSeen(): void
+    {
+        $registry = new \ExhaustWebsocket\Tabs\InMemoryTabRegistry();
+        $proxy = new ProxyHandler($this->tickets, $this->leases, $this->calls, $this->rpc, 60, null, $this->clock, tabs: $registry);
+        $lease = $this->leases->claim($this->ana, 'dev-12345');
+        $ticket = $this->tickets->issue($this->ana, 'tab-12345', 'dev-12345', $lease->version);
+
+        $connect = $proxy->handle('connect', ['data' => ['ticket' => $ticket]]);
+        $this->assertSame($this->clock->now(), $registry->lastSeen($this->ana, 'tab-12345'));
+
+        $this->clock->advance(60);
+        $proxy->handle('refresh', ['user' => 'acme.ana', 'meta' => $connect['result']['meta']]);
+        $this->assertSame($this->clock->now(), $registry->lastSeen($this->ana, 'tab-12345'));
+    }
+
+    public function testRefreshIgnoresATabOrDeviceIdThatIsNotValid(): void
+    {
+        $registry = new \ExhaustWebsocket\Tabs\InMemoryTabRegistry();
+        $proxy = new ProxyHandler($this->tickets, $this->leases, $this->calls, $this->rpc, 60, null, $this->clock, tabs: $registry);
+        $lease = $this->leases->claim($this->ana, 'dev-12345');
+        $proxy->handle('refresh', ['user' => 'acme.ana', 'meta' => ['ver' => $lease->version, 'tab' => str_repeat('a', 80), 'device' => 'dev-12345']]);
+        $this->assertSame([], $registry->tabsOf($this->ana));
+    }
+
+    public function testAStaleConnectionIsNotRecordedAsSeen(): void
+    {
+        $registry = new \ExhaustWebsocket\Tabs\InMemoryTabRegistry();
+        $proxy = new ProxyHandler($this->tickets, $this->leases, $this->calls, $this->rpc, 60, null, $this->clock, tabs: $registry);
+        $old = $this->leases->claim($this->ana, 'dev-aaaaaa');
+        $this->leases->claim($this->ana, 'dev-bbbbbb');
+        $proxy->handle('connect', ['data' => ['ticket' => $this->tickets->issue($this->ana, 'tab-12345', 'dev-aaaaaa', $old->version)]]);
+        $proxy->handle('refresh', ['user' => 'acme.ana', 'meta' => ['ver' => $old->version, 'tab' => 'tab-12345', 'device' => 'dev-aaaaaa']]);
+        $this->assertNull($registry->lastSeen($this->ana, 'tab-12345'));
+    }
+
     public function testUnknownActionsReturnNull(): void
     {
         $this->assertNull($this->proxy->handle('subscribe', []));

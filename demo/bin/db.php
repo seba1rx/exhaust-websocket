@@ -23,7 +23,7 @@ switch ($argv[1] ?? '') {
         }
         break;
     case 'reset':
-        foreach (['leases', 'calls', 'outbox'] as $table) {
+        foreach (['leases', 'calls', 'outbox', 'tabs'] as $table) {
             $pdo->exec("TRUNCATE TABLE ws_{$table}");
         }
         break;

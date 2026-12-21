@@ -11,6 +11,8 @@ use ExhaustWebsocket\Contracts\TicketIssuer;
 use ExhaustWebsocket\Identity;
 use ExhaustWebsocket\Support\Clock;
 use ExhaustWebsocket\Support\SystemClock;
+use ExhaustWebsocket\Tabs\TabRegistry;
+use ExhaustWebsocket\Ticket\HmacTicketIssuer;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -36,6 +38,7 @@ final class ProxyHandler
      *        (en exhaust, `Tenant::run`); por defecto lo ejecuta sin más.
      * @param Clock $clock Fuente de la hora.
      * @param LoggerInterface $logger Registro; nunca recibe tickets ni datos de RPC.
+     * @param TabRegistry|null $tabs Registro de tabs: connect y refresh anotan que el tab está vivo.
      */
     public function __construct(
         private readonly TicketIssuer $tickets,
@@ -46,6 +49,7 @@ final class ProxyHandler
         ?callable $tenantRunner = null,
         private readonly Clock $clock = new SystemClock(),
         private readonly LoggerInterface $logger = new NullLogger(),
+        private readonly ?TabRegistry $tabs = null,
     ) {
         $this->tenantRunner = $tenantRunner !== null
             ? \Closure::fromCallable($tenantRunner)
@@ -79,11 +83,12 @@ final class ProxyHandler
         if ($claims === null || $claims->version !== $this->leases->version($claims->who)) {
             return $this->gone();
         }
+        $this->tabs?->touch($claims->who, $claims->tab, $claims->device, $this->clock->now());
         return ['result' => [
             'user' => $claims->who->key(),
             'expire_at' => $this->clock->now() + $this->refreshSeconds,
             'info' => ['tab' => $claims->tab, 'device' => $claims->device],
-            'meta' => ['tab' => $claims->tab, 'ver' => $claims->version],
+            'meta' => ['tab' => $claims->tab, 'device' => $claims->device, 'ver' => $claims->version],
             // el equivalente al realm: el navegador no elige canales
             'channels' => [
                 Channels::tenant($claims->who->tenant),
@@ -99,8 +104,14 @@ final class ProxyHandler
      */
     private function refresh(array $body): array
     {
-        if ($this->identityOf($body) === null) {
+        $who = $this->identityOf($body);
+        if ($who === null) {
             return ['result' => ['expired' => true]];
+        }
+        $tab = $body['meta']['tab'] ?? null;
+        $device = $body['meta']['device'] ?? null;
+        if (HmacTicketIssuer::validId($tab) && HmacTicketIssuer::validId($device)) {
+            $this->tabs?->touch($who, $tab, $device, $this->clock->now());
         }
         return ['result' => ['expire_at' => $this->clock->now() + $this->refreshSeconds]];
     }
