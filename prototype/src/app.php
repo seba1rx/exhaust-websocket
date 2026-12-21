@@ -95,6 +95,26 @@ function centrifugo(string $method, array $params): array
     return $reply['result'] ?? [];
 }
 
+/**
+ * Igual que centrifugo(), pero un fallo no corta la petición: se registra (sin datos) y devuelve null.
+ * Para lo que PHP ya dejó resuelto por su cuenta (R4): la versión de la credencial invalida al dispositivo viejo.
+ */
+function centrifugoQuiet(string $method, array $params): ?array
+{
+    try {
+        return centrifugo($method, $params);
+    } catch (RuntimeException $e) {
+        error_log('websocket: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/** Responde 503 controlado cuando la operación necesita a Centrifugo y este no responde. */
+function websocketUnavailable(): never
+{
+    reply(['error' => 'websocket_unavailable'], 503);
+}
+
 /** El tenant sale del id autenticado, nunca de lo que mande el navegador. */
 function tenantOf(string $user): string
 {

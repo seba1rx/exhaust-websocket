@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import https from 'node:https';
+import { execFileSync } from 'node:child_process';
 
 const WS_PORT = process.env.WS_PORT;
 const URL_APP = `/?ws=${WS_PORT}`;
@@ -182,6 +183,42 @@ test.describe('una credencial, un dispositivo', () => {
         // se sube la versión sin llamar a Centrifugo
         fs.writeFileSync(`${process.env.WS_VAR_DIR}/state.json`, JSON.stringify({ leases: { 'acme.ana': { version: 9, device: 'otro' } }, calls: {} }));
         await expect(ana.locator('#status')).not.toHaveText('conectado', { timeout: 40_000 });
+    });
+});
+
+
+test.describe('Centrifugo caído (R4)', () => {
+    /** Congela solo al Centrifugo de estas pruebas (config en var/test); el proceso sigue vivo y no responde. */
+    const centrifugo = (signal) => execFileSync('pkill', [`-${signal}`, '-f', `centrifugo -c ${process.env.WS_VAR_DIR}/centrifugo.json`]);
+    test.afterEach(() => { try { centrifugo('CONT'); } catch { /* ya reanudado */ } });
+
+    test('sin Centrifugo el login y el logout siguen funcionando y el relevo igual expulsa', async ({ browser }) => {
+        const first = await open(await device(browser), 'acme.ana');
+        const page = await (await device(browser)).newPage();
+        await page.goto(URL_APP);
+
+        centrifugo('STOP');
+        const login = await http(page, 'POST', '/login', { tenant: 'acme', name: 'ana', password: 'demo', device: 'segundo-dispositivo' });
+        expect(login.status).toBe(200);
+        expect(login.body.replaced).toBe(true);
+        expect((await http(page, 'GET', '/me')).body.user).toBe('acme.ana');
+        // PHP ya no acepta al primero aunque la desconexión por API no se haya podido hacer
+        expect((await http(first, 'GET', '/me')).status).toBe(401);
+
+        expect((await http(page, 'POST', '/logout', {})).status).toBe(200);
+        expect((await http(page, 'GET', '/me')).status).toBe(401);
+        centrifugo('CONT');
+    });
+
+    test('las operaciones que necesitan a Centrifugo responden 503 controlado, no un error', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+
+        centrifugo('STOP');
+        for (const [method, path, body] of [['POST', '/notify', { text: 'hola' }], ['GET', '/tabs'], ['POST', '/call', { tab: await tabId(ana), method: 'tab.state' }]]) {
+            const res = await http(ana, method, path, body);
+            expect([path, res.status, res.body.error]).toEqual([path, 503, 'websocket_unavailable']);
+        }
+        centrifugo('CONT');
     });
 });
 

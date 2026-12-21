@@ -9,7 +9,12 @@ if ($method === 'GET' && $path === '/me') {
 }
 
 if ($method === 'GET' && $path === '/tabs') {
-    reply(['tabs' => array_keys(tabsOf(currentUser()))]);
+    $user = currentUser();
+    try {
+        reply(['tabs' => array_keys(tabsOf($user))]);
+    } catch (RuntimeException) {
+        websocketUnavailable();
+    }
 }
 
 if ($method !== 'POST') {
@@ -33,7 +38,7 @@ if ($path === '/login') {
         return [$version, $replaced];
     });
     if ($replaced) {
-        centrifugo('disconnect', ['user' => $user, 'disconnect' => ['code' => SESSION_REPLACED, 'reason' => 'session_replaced']]);
+        centrifugoQuiet('disconnect', ['user' => $user, 'disconnect' => ['code' => SESSION_REPLACED, 'reason' => 'session_replaced']]);
     }
     session_save_path(VAR_DIR . '/sessions');
     session_start(['cookie_httponly' => true, 'cookie_samesite' => 'Strict', 'use_strict_mode' => true]);
@@ -48,7 +53,7 @@ if ($path === '/logout') {
     state(static function (array &$d) use ($user): void {
         $d['leases'][$user] = ['version' => ($d['leases'][$user]['version'] ?? 0) + 1, 'device' => null];
     });
-    centrifugo('disconnect', ['user' => $user, 'disconnect' => ['code' => SESSION_REPLACED, 'reason' => 'logout']]);
+    centrifugoQuiet('disconnect', ['user' => $user, 'disconnect' => ['code' => SESSION_REPLACED, 'reason' => 'logout']]);
     reply([]);
 }
 
@@ -67,14 +72,20 @@ if ($path === '/ticket') {
 }
 
 if ($path === '/notify') {
-    centrifugo('publish', ['channel' => 'tenant:' . tenantOf($user), 'data' => ['type' => 'notice', 'text' => (string) ($body['text'] ?? '')]]);
+    if (centrifugoQuiet('publish', ['channel' => 'tenant:' . tenantOf($user), 'data' => ['type' => 'notice', 'text' => (string) ($body['text'] ?? '')]]) === null) {
+        websocketUnavailable();
+    }
     reply([]);
 }
 
 // Llamada servidor -> navegador con respuesta: Centrifugo no la trae, se construye aquí.
 if ($path === '/call') {
     $tab = (string) ($body['tab'] ?? '');
-    $client = tabsOf($user)[$tab] ?? null;
+    try {
+        $client = tabsOf($user)[$tab] ?? null;
+    } catch (RuntimeException) {
+        websocketUnavailable();
+    }
     if ($client === null) {
         reply(['error' => 'tab_not_connected'], 404);
     }
@@ -83,9 +94,12 @@ if ($path === '/call') {
         $d['calls'] = array_filter($d['calls'], static fn (array $c): bool => $c['exp'] >= time() - 60);
         $d['calls'][$id] = ['user' => $user, 'client' => $client, 'exp' => time() + CALL_TTL];
     });
-    centrifugo('publish', ['channel' => "tab:{$user}.{$tab}", 'data' => [
+    $published = centrifugoQuiet('publish', ['channel' => "tab:{$user}.{$tab}", 'data' => [
         'type' => 'call', 'id' => $id, 'method' => (string) ($body['method'] ?? ''), 'params' => $body['params'] ?? null,
     ]]);
+    if ($published === null) {
+        websocketUnavailable();
+    }
 
     $deadline = microtime(true) + CALL_TTL;
     do {
