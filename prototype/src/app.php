@@ -115,6 +115,20 @@ function websocketUnavailable(): never
     reply(['error' => 'websocket_unavailable'], 503);
 }
 
+/**
+ * Id global del usuario: `tenant.nombre`. El punto separa, así que ninguna de las dos partes puede contenerlo
+ * (con altas dinámicas, `a.b`+`c` y `a`+`b.c` darían el mismo id, el mismo lease y los mismos canales).
+ *
+ * @param mixed $tenant Valor recibido del navegador.
+ * @param mixed $name Valor recibido del navegador.
+ * @return string|null El id, o null si alguna parte no es una cadena de letras, números, `_` o `-`.
+ */
+function userId(mixed $tenant, mixed $name): ?string
+{
+    $valid = static fn (mixed $part): bool => is_string($part) && preg_match('/^[a-zA-Z0-9_-]{1,64}$/', $part) === 1;
+    return $valid($tenant) && $valid($name) ? "{$tenant}.{$name}" : null;
+}
+
 /** El tenant sale del id autenticado, nunca de lo que mande el navegador. */
 function tenantOf(string $user): string
 {

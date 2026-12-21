@@ -24,7 +24,10 @@ if ($method !== 'POST') {
 $body = input();
 
 if ($path === '/login') {
-    $user = ($body['tenant'] ?? '') . '.' . ($body['name'] ?? '');
+    $user = userId($body['tenant'] ?? null, $body['name'] ?? null);
+    if ($user === null) {
+        reply(['error' => 'invalid_id'], 422);
+    }
     $device = (string) ($body['device'] ?? '');
     if (($body['password'] ?? null) !== (USERS[$user] ?? false) || !preg_match('/^[a-zA-Z0-9-]{8,64}$/', $device)) {
         reply(['error' => 'credentials'], 401);

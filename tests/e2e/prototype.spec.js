@@ -222,6 +222,18 @@ test.describe('Centrifugo caído (R4)', () => {
     });
 });
 
+test.describe('id de usuario', () => {
+    test('el login rechaza un tenant o nombre con el separador, vacío o que no sea texto', async ({ request }) => {
+        const device = 'dispositivo-1';
+        for (const [tenant, name] of [['acme.ana', 'x'], ['acme', 'ana.x'], ['acme', ''], ['', 'ana'], [['acme'], 'ana'], ['acme', { a: 1 }], [null, null]]) {
+            const res = await request.post('/login', { data: { tenant, name, password: 'demo', device } });
+            expect([tenant, name, res.status()]).toEqual([tenant, name, 422]);
+        }
+        const ok = await request.post('/login', { data: { tenant: 'acme', name: 'ana', password: 'demo', device } });
+        expect(ok.status()).toBe(200);
+    });
+});
+
 test.describe('tabs', () => {
     test('el servidor ve cada tab y deja de verlo al cerrarse, sin que el navegador avise', async ({ browser }) => {
         const context = await device(browser);
