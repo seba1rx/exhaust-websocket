@@ -1,0 +1,25 @@
+<?php
+
+declare(strict_types=1);
+
+use Demo\Controllers\Auth;
+use Demo\Controllers\Realtime;
+use Exhaust\Routing\Route;
+use ExhaustWebsocket\Exhaust\Routes;
+
+$routes = new Route();
+$credentials = 'credentials:ExhaustWebsocket\Exhaust\CredentialVersionResolver';
+
+$routes->post('/login', [Auth::class, 'login'])->api()->name('login')->noStore();
+$routes->post('/logout', [Auth::class, 'logout'])->api()->name('logout')->middleware(['auth', 'csrf'])->noStore();
+$routes->get('/me', [Auth::class, 'me'])->api()->name('me')->middleware([$credentials, 'auth'])->noStore();
+$routes->get('/tabs', [Realtime::class, 'tabs'])->api()->name('tabs')->middleware([$credentials, 'auth'])->noStore();
+$routes->post('/notify', [Realtime::class, 'notify'])->api()->name('notify')->middleware([$credentials, 'auth', 'csrf'])->noStore();
+$routes->post('/call', [Realtime::class, 'call'])->api()->name('call')->middleware([$credentials, 'auth', 'csrf'])->noStore();
+$routes->post('/call-async', [Realtime::class, 'callAsync'])->api()->name('call.async')->middleware([$credentials, 'auth', 'csrf'])->noStore();
+$routes->get('/call-async/{id}', [Realtime::class, 'callResult'])->api()->name('call.result')->middleware([$credentials, 'auth'])->noStore();
+
+// /centrifugo/connect|refresh|rpc y /websocket/ticket
+Routes::register($routes, ['csrf', $credentials]);
+
+return $routes->all();

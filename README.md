@@ -6,8 +6,15 @@ petición: no hay un proceso PHP permanente.
 
 ## Estado
 
-**Prototipo.** Todavía no es un package instalable ni se integra con exhaust, y **no sirve para producción**: usuarios
-fijos, estado en archivos y certificado autofirmado. Existe para comprobar que Centrifugo cubre lo que se necesita.
+Dos partes:
+
+- **`prototype/`** (con las pruebas de `tests/e2e/`): el prototipo que comprobó que Centrifugo cubre lo que se necesita.
+  **No sirve para producción**: usuarios fijos, estado en archivos y certificado autofirmado.
+- **`src/`** (con las pruebas de `tests/php/`): el núcleo del package, en construcción. Identidad `tenant.usuario`,
+  tickets firmados, regla de un dispositivo, proxy de Centrifugo (connect, refresh, rpc), llamada con respuesta
+  síncrona y asíncrona, cola de publicación con reintento y almacenes en MySQL/MariaDB. `src/Exhaust/` lo integra con
+  exhaust (rutas, middleware del secreto, sesión, `Tenant::run`). Corre con `vendor/bin/phpunit`; todavía no hay una app
+  real que lo use ni verificación de los almacenes contra MySQL.
 
 | Capacidad | En el prototipo |
 |---|---|

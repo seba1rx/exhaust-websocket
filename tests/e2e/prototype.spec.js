@@ -3,11 +3,16 @@ import fs from 'node:fs';
 import https from 'node:https';
 import { execFileSync } from 'node:child_process';
 
+// Mismas pruebas contra el prototipo (por defecto) o contra la demo sobre el package (E2E_TARGET=demo).
+const DEMO = process.env.E2E_TARGET === 'demo';
+const TICKET = DEMO ? '/websocket/ticket' : '/ticket';
+const db = (...args) => execFileSync('php', ['demo/bin/db.php', ...args]);
+
 const WS_PORT = process.env.WS_PORT;
 const URL_APP = `/?ws=${WS_PORT}`;
 const contexts = [];
 
-test.beforeEach(() => fs.rmSync(`${process.env.WS_VAR_DIR}/state.json`, { force: true }));
+test.beforeEach(() => (DEMO ? db('reset') : fs.rmSync(`${process.env.WS_VAR_DIR}/state.json`, { force: true })));
 test.afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())); });
 
 /** Un dispositivo = un contexto de navegador (su propio localStorage y cookies). */
@@ -151,15 +156,16 @@ test.describe('llamada del servidor al navegador', () => {
 test.describe('una credencial, un dispositivo', () => {
     test('el segundo dispositivo expulsa al primero, que no vuelve a entrar', async ({ browser }) => {
         const first = await open(await device(browser), 'acme.ana');
-        const stale = (await http(first, 'POST', '/ticket', { tab: await tabId(first) })).body.ticket;
+        const stale = (await http(first, 'POST', TICKET, { tab: await tabId(first) })).body.ticket;
         const second = await open(await device(browser), 'acme.ana');
 
         await expect(first.locator('#status')).toHaveText('sesión reemplazada o cerrada');
         expect((await events(first, 'disconnected')).at(-1).code).toBe(4501);
 
         // ni por HTTP, ni pidiendo otro ticket, ni con uno guardado de antes
-        expect((await http(first, 'GET', '/me')).body.error).toBe('session_replaced');
-        expect((await http(first, 'POST', '/ticket', { tab: 'abcdefgh' })).status).toBe(401);
+        expect((await http(first, 'GET', '/me')).status).toBe(401);
+        // la sesión del botado ya terminó: en la demo el CSRF falla antes (419); el cliente trata ambos como definitivos
+        expect(DEMO ? [401, 419] : [401]).toContain((await http(first, 'POST', TICKET, { tab: 'abcdefgh' })).status);
         const code = await first.evaluate((ticket) => new Promise((resolve) => {
             const client = new Centrifuge(window.demo.wsUrl, { data: { ticket } });
             client.on('connected', () => resolve('connected'));
@@ -181,7 +187,8 @@ test.describe('una credencial, un dispositivo', () => {
     test('si la desconexión por API fallara, la renovación igual expulsa', async ({ browser }) => {
         const ana = await open(await device(browser), 'acme.ana');
         // se sube la versión sin llamar a Centrifugo
-        fs.writeFileSync(`${process.env.WS_VAR_DIR}/state.json`, JSON.stringify({ leases: { 'acme.ana': { version: 9, device: 'otro' } }, calls: {} }));
+        if (DEMO) db('bump', 'acme.ana');
+        else fs.writeFileSync(`${process.env.WS_VAR_DIR}/state.json`, JSON.stringify({ leases: { 'acme.ana': { version: 9, device: 'otro' } }, calls: {} }));
         await expect(ana.locator('#status')).not.toHaveText('conectado', { timeout: 40_000 });
     });
 });
@@ -201,6 +208,7 @@ test.describe('Centrifugo caído (R4)', () => {
         const login = await http(page, 'POST', '/login', { tenant: 'acme', name: 'ana', password: 'demo', device: 'segundo-dispositivo' });
         expect(login.status).toBe(200);
         expect(login.body.replaced).toBe(true);
+        await page.evaluate((csrf) => { window.demo.csrf = csrf; }, login.body.csrf);
         expect((await http(page, 'GET', '/me')).body.user).toBe('acme.ana');
         // PHP ya no acepta al primero aunque la desconexión por API no se haya podido hacer
         expect((await http(first, 'GET', '/me')).status).toBe(401);
@@ -214,11 +222,33 @@ test.describe('Centrifugo caído (R4)', () => {
         const ana = await open(await device(browser), 'acme.ana');
 
         centrifugo('STOP');
-        for (const [method, path, body] of [['POST', '/notify', { text: 'hola' }], ['GET', '/tabs'], ['POST', '/call', { tab: await tabId(ana), method: 'tab.state' }]]) {
+        const needServer = [['GET', '/tabs'], ['POST', '/call', { tab: await tabId(ana), method: 'tab.state' }]];
+        // el prototipo publica directo (503); el package encola y reintenta (202)
+        if (!DEMO) needServer.push(['POST', '/notify', { text: 'hola' }]);
+        for (const [method, path, body] of needServer) {
             const res = await http(ana, method, path, body);
             expect([path, res.status, res.body.error]).toEqual([path, 503, 'websocket_unavailable']);
         }
+        if (DEMO) expect((await http(ana, 'POST', '/notify', { text: 'hola' })).status).toBe(202);
         centrifugo('CONT');
+    });
+
+    test('con el package, un aviso que no pudo salir queda en cola y llega cuando Centrifugo vuelve', async ({ browser }) => {
+        test.skip(!DEMO, 'cola de publicación: solo el package');
+        const ana = await open(await device(browser), 'acme.ana');
+        const beto = await open(await device(browser), 'acme.beto');
+
+        centrifugo('STOP');
+        const queued = await http(ana, 'POST', '/notify', { text: 'encolado' });
+        centrifugo('CONT');
+        expect([queued.status, queued.body]).toEqual([202, { queued: true }]);
+
+        // el reintento espera 2 s; el siguiente aviso (o un worker) vacía la cola
+        await ana.waitForTimeout(2500);
+        expect((await http(ana, 'POST', '/notify', { text: 'siguiente' })).status).toBe(200);
+        // al menos una vez: el primer envío pudo llegar a Centrifugo congelado y el reintento duplicarlo; `_mid` lo deduplica
+        const distinct = async () => [...new Map((await events(beto, 'publication')).map((e) => [e.data._mid, e.data.text])).values()].sort();
+        await expect.poll(distinct).toEqual(['encolado', 'siguiente']);
     });
 });
 

@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Demo\Support;
+
+use ExhaustWebsocket\Exhaust\Services;
+use ExhaustWebsocket\Proxy\RpcContext;
+use ExhaustWebsocket\Proxy\RpcRegistry;
+
+/** Arma los servicios del package para la demo con lo que dejan `bin/setup.php` y las variables de entorno. */
+final class Wiring
+{
+    /** Usuarios de demostración: tenant => usuario => contraseña. */
+    public const USERS = ['acme' => ['ana' => 'demo', 'beto' => 'demo'], 'globex' => ['carla' => 'demo']];
+
+    /** Dato propio de cada tenant, para comprobar que nunca se cruza. */
+    private const TENANT_DATA = ['acme' => 'ventas de ACME: 100', 'globex' => 'ventas de GLOBEX: 999'];
+
+    /**
+     * @return \PDO Conexión a la base de la demo (variables `WS_DB_DSN`, `WS_DB_USER`, `WS_DB_PASSWORD`).
+     */
+    public static function pdo(): \PDO
+    {
+        $dsn = getenv('WS_DB_DSN') ?: throw new \RuntimeException('Set WS_DB_DSN (and WS_DB_USER, WS_DB_PASSWORD) for the demo database');
+        return new \PDO($dsn, getenv('WS_DB_USER') ?: null, getenv('WS_DB_PASSWORD') ?: null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+    }
+
+    /**
+     * @return Services
+     */
+    public static function services(): Services
+    {
+        $var = getenv('WS_VAR_DIR') ?: dirname(__DIR__, 3) . '/var';
+        $secrets = json_decode((string) file_get_contents($var . '/secrets.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        $rpc = (new RpcRegistry())->register(
+            'tenant.data',
+            // ignora a propósito cualquier tenant que venga en los datos: el contexto sale de la conexión
+            static fn (RpcContext $c, array $data): array => ['tenant' => $c->who->tenant, 'data' => self::TENANT_DATA[$c->who->tenant] ?? null],
+        );
+        return Services::create([
+            'centrifugo_url' => 'http://127.0.0.1:' . (getenv('WS_INTERNAL_PORT') ?: '8444'),
+            'api_key' => $secrets['api_key'],
+            'ticket_key' => $secrets['ticket_key'],
+            'proxy_secret' => $secrets['proxy_secret'],
+            'refresh_seconds' => (int) (getenv('WS_REFRESH_SECONDS') ?: 60),
+        ], self::pdo(), $rpc);
+    }
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>ExhaustWebsocket · prototipo</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+        input, select, button { font: inherit; padding: .3rem .5rem; }
+        pre { background: #f4f4f4; padding: .75rem; min-height: 8rem; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>ExhaustWebsocket · prototipo</h1>
+    <form id="login">
+        <select name="user">
+            <option value="acme.ana">acme / ana</option>
+            <option value="acme.beto">acme / beto</option>
+            <option value="globex.carla">globex / carla</option>
+        </select>
+        <input name="password" type="password" value="demo" autocomplete="current-password">
+        <button>Entrar</button>
+    </form>
+    <p>Estado: <strong id="status">desconectado</strong> · usuario: <span id="user">—</span> · tab: <code id="tab">—</code></p>
+    <p>
+        <button id="data" type="button">RPC: datos de mi tenant</button>
+        <button id="notify" type="button">Avisar a mi tenant</button>
+        <button id="call" type="button">Que el servidor pregunte a este tab</button>
+        <button id="logout" type="button">Salir</button>
+    </p>
+    <pre id="log"></pre>
+    <script src="/centrifuge.js"></script>
+    <script src="/app.js"></script>
+</body>
+</html>
