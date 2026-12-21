@@ -57,6 +57,23 @@ final class ProxyHandler
     }
 
     /**
+     * Anota que el tab está vivo. Es un registro auxiliar: si falla, la conexión no debe fallar con él.
+     *
+     * @param Identity $who Usuario.
+     * @param string $tab Id del tab.
+     * @param string $device Id del dispositivo.
+     * @return void
+     */
+    private function record(Identity $who, string $tab, string $device): void
+    {
+        try {
+            $this->tabs?->touch($who, $tab, $device, $this->clock->now());
+        } catch (\Throwable) {
+            // sin registro el tab solo queda como desconocido y manda tabmanager; no se loguea nada del tab
+        }
+    }
+
+    /**
      * @param string $action `connect`, `refresh` o `rpc`.
      * @param array<string, mixed> $body Cuerpo que envió Centrifugo.
      * @return array<string, mixed>|null La respuesta para Centrifugo, o null si la acción no existe (404).
@@ -83,7 +100,7 @@ final class ProxyHandler
         if ($claims === null || $claims->version !== $this->leases->version($claims->who)) {
             return $this->gone();
         }
-        $this->tabs?->touch($claims->who, $claims->tab, $claims->device, $this->clock->now());
+        $this->record($claims->who, $claims->tab, $claims->device);
         return ['result' => [
             'user' => $claims->who->key(),
             'expire_at' => $this->clock->now() + $this->refreshSeconds,
@@ -111,7 +128,7 @@ final class ProxyHandler
         $tab = $body['meta']['tab'] ?? null;
         $device = $body['meta']['device'] ?? null;
         if (HmacTicketIssuer::validId($tab) && HmacTicketIssuer::validId($device)) {
-            $this->tabs?->touch($who, $tab, $device, $this->clock->now());
+            $this->record($who, $tab, $device);
         }
         return ['result' => ['expire_at' => $this->clock->now() + $this->refreshSeconds]];
     }

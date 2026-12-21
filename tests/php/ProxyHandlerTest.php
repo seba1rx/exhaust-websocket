@@ -189,6 +189,39 @@ final class ProxyHandlerTest extends TestCase
         $this->assertSame([], $registry->tabsOf($this->ana));
     }
 
+    public function testAFailingTabRegistryDoesNotBreakRefresh(): void
+    {
+        $registry = new class () implements \ExhaustWebsocket\Tabs\TabRegistry {
+            public function touch(Identity $who, string $tab, string $device, int $now): void
+            {
+                throw new \RuntimeException('db caída');
+            }
+            public function lastSeen(Identity $who, string $tab): ?int
+            {
+                return null;
+            }
+            public function tabsOf(Identity $who): array
+            {
+                return [];
+            }
+            public function lastActivity(): ?int
+            {
+                return null;
+            }
+            public function forget(Identity $who, string $tab): void
+            {
+            }
+            public function purge(int $before): int
+            {
+                return 0;
+            }
+        };
+        $proxy = new ProxyHandler($this->tickets, $this->leases, $this->calls, $this->rpc, 60, null, $this->clock, tabs: $registry);
+        $lease = $this->leases->claim($this->ana, 'dev-12345');
+        $out = $proxy->handle('refresh', ['user' => 'acme.ana', 'meta' => ['ver' => $lease->version, 'tab' => 'tab-12345', 'device' => 'dev-12345']]);
+        $this->assertArrayHasKey('expire_at', $out['result']);
+    }
+
     public function testAStaleConnectionIsNotRecordedAsSeen(): void
     {
         $registry = new \ExhaustWebsocket\Tabs\InMemoryTabRegistry();
