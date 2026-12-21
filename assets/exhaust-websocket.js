@@ -77,7 +77,7 @@
             const bus = new root.BroadcastChannel('exhaust-websocket-tabs');
             let id = root.sessionStorage.getItem('exhaust-websocket-tab') ?? root.crypto.randomUUID();
             const taken = await new Promise((resolve) => {
-                bus.onmessage = (e) => e.data.type === 'taken' && e.data.id === id && resolve(true);
+                bus.onmessage = (e) => e.data?.type === 'taken' && e.data.id === id && resolve(true);
                 bus.postMessage({ type: 'who', id });
                 setTimeout(() => resolve(false), 150);
             });
@@ -112,7 +112,11 @@
             client.on('disconnected', (ctx) => {
                 this._emit('disconnected', { code: ctx.code, reason: ctx.reason });
             });
-            client.on('error', () => this._fail());
+            client.on('error', () => {
+                // un ticket fallido ya se contó en `_ticket`; centrifuge-js además emite `error` por el mismo intento
+                if (this._ticketFailed) this._ticketFailed = false;
+                else this._fail();
+            });
             client.on('publication', (ctx) => this._publication(ctx));
             client.connect();
         }
@@ -134,6 +138,7 @@
                     body: JSON.stringify({ tab: this.tabId }),
                 });
             } catch (error) {
+                this._ticketFailed = true;
                 this._fail();
                 throw error;
             }
@@ -144,6 +149,7 @@
                 throw new Error('unauthorized');
             }
             if (!res.ok) {
+                this._ticketFailed = true;
                 this._fail();
                 throw new Error(`ticket ${res.status}`);
             }
