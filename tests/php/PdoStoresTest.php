@@ -161,6 +161,19 @@ final class PdoStoresTest extends TestCase
         $this->assertSame(['result' => 'privado'], $calls->result('c1', $ana));
         $this->assertNull($calls->result('c1', new Identity('globex', 'ana')));
     }
+
+    public function testUsedTicketsAreAcceptedOnceEvenFromTwoConnections(): void
+    {
+        $used = new \ExhaustWebsocket\Pdo\PdoUsedTickets($this->pdo, self::PREFIX);
+        $other = new \ExhaustWebsocket\Pdo\PdoUsedTickets($this->pdo, self::PREFIX);
+        $this->assertTrue($used->consume('aaaaaaaaaaaaaaaaaaaaaaaa', 100));
+        $this->assertFalse($other->consume('aaaaaaaaaaaaaaaaaaaaaaaa', 100), 'la clave primaria lo hace atómico');
+        $this->assertTrue($used->consume('bbbbbbbbbbbbbbbbbbbbbbbb', 200));
+        $this->assertSame(1, $used->purge(150));
+        $this->assertTrue($used->consume('aaaaaaaaaaaaaaaaaaaaaaaa', 300));
+        $this->assertFalse($used->consume('bbbbbbbbbbbbbbbbbbbbbbbb', 200));
+    }
+
     public function testTabRegistryKeepsTheLatestSightingPerUserAndTab(): void
     {
         $registry = new \ExhaustWebsocket\Pdo\PdoTabRegistry($this->pdo, self::PREFIX);

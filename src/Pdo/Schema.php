@@ -36,6 +36,11 @@ final class Schema
                 PRIMARY KEY (user_key, tab),
                 INDEX {$prefix}tabs_seen (last_seen)
             ) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS {$prefix}used_tickets (
+                id CHAR(24) NOT NULL PRIMARY KEY,
+                expires_at BIGINT UNSIGNED NOT NULL,
+                INDEX {$prefix}used_tickets_expires (expires_at)
+            ) ENGINE=InnoDB",
             "CREATE TABLE IF NOT EXISTS {$prefix}outbox (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 channel VARCHAR(250) NOT NULL,
@@ -53,6 +58,6 @@ final class Schema
      */
     public static function drop(string $prefix = 'ws_'): array
     {
-        return array_map(static fn (string $t): string => "DROP TABLE IF EXISTS {$prefix}{$t}", ['leases', 'calls', 'outbox', 'tabs']);
+        return array_map(static fn (string $t): string => "DROP TABLE IF EXISTS {$prefix}{$t}", ['leases', 'calls', 'outbox', 'tabs', 'used_tickets']);
     }
 }
