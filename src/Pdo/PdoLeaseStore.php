@@ -23,9 +23,12 @@ final class PdoLeaseStore implements LeaseStore
     public function claim(Identity $who, string $device): Lease
     {
         $own = !$this->pdo->inTransaction();
+        // Fuera de la transacción: dentro, un INSERT IGNORE sobre una fila existente deja un bloqueo compartido y
+        // varios logins simultáneos se bloquean entre sí al subirlo a FOR UPDATE (deadlock 1213).
+        $own && $this->insertRow($who);
         $own && $this->pdo->beginTransaction();
         try {
-            $this->pdo->prepare("INSERT IGNORE INTO {$this->prefix}leases (user_key, version, device) VALUES (?, 0, NULL)")->execute([$who->key()]);
+            $own || $this->insertRow($who);
             $select = $this->pdo->prepare("SELECT version, device FROM {$this->prefix}leases WHERE user_key = ? FOR UPDATE");
             $select->execute([$who->key()]);
             $row = $select->fetch(\PDO::FETCH_ASSOC);
@@ -38,6 +41,12 @@ final class PdoLeaseStore implements LeaseStore
             throw $e;
         }
         return new Lease($version, $replaced);
+    }
+
+    /** Crea la fila del usuario si no existe; no hace nada si ya está. */
+    private function insertRow(Identity $who): void
+    {
+        $this->pdo->prepare("INSERT IGNORE INTO {$this->prefix}leases (user_key, version, device) VALUES (?, 0, NULL)")->execute([$who->key()]);
     }
 
     /** {@inheritDoc} */
