@@ -310,6 +310,26 @@ test.describe('tabs', () => {
         await expect.poll(() => tabs(first)).not.toContain(secondId);
     });
 
+    test('tras perder la conexión el cliente recupera por HTTP el estado de su tenant y no el de otro', async ({ browser }) => {
+        test.skip(!DEMO, 'recuperación de estado: solo el package');
+        const notifier = await open(await device(browser), 'acme.ana');
+        const stranger = await open(await device(browser), 'globex.carla');
+        const sleeper = await open(await device(browser), 'acme.beto');
+
+        // el tab no ejecuta: Centrifugo lo da por caído y los avisos de ese rato no le llegan
+        const asleep = sleeper.evaluate(() => { const end = Date.now() + 12_000; while (Date.now() < end); });
+        await notifier.waitForTimeout(8000);
+        await http(notifier, 'POST', '/notify', { text: 'perdido' });
+        await http(stranger, 'POST', '/notify', { text: 'de-otro-tenant' });
+        await asleep;
+
+        await expect.poll(async () => (await events(sleeper, 'recovered')).length, { timeout: 20_000 }).toBeGreaterThan(0);
+        const state = (await events(sleeper, 'recovered')).at(-1);
+        expect(state.notices.map((n) => n.text)).toEqual(['perdido']);
+        // lo que sí llegó en vivo antes no se pierde ni se duplica
+        expect((await events(sleeper, 'publication')).map((p) => p.data.text)).not.toContain('de-otro-tenant');
+    });
+
     test('un tab duplicado recibe un id propio', async ({ browser }) => {
         const context = await device(browser);
         const first = await open(context, 'acme.ana');

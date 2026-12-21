@@ -30,6 +30,12 @@ const ws = new ExhaustWebsocket({
         'tab.state': () => ({ title: document.title, visibility: document.visibilityState }),
         'tab.sum': ({ a, b }) => a + b,
     },
+    // tras una reconexión se pudo perder algo: el estado se pide por HTTP
+    recover: async () => {
+        const res = await http('GET', '/notices');
+        if (res.status !== 200) throw Object.assign(new Error('recover'), { status: res.status });
+        return res.body;
+    },
     minReconnectDelay: 200,
     maxReconnectDelay: 1000,
 });
@@ -46,6 +52,8 @@ ws.addEventListener('unauthorized', (e) => {
     log('ticket_refused', e.detail.status);
 });
 ws.addEventListener('publication', (e) => log('publication', e.detail));
+ws.addEventListener('recovered', (e) => log('recovered', e.detail.state));
+ws.addEventListener('recover_failed', () => log('recover_failed'));
 ws.addEventListener('unavailable', () => log('websocket_unavailable'));
 ws.addEventListener('available', () => log('websocket_available'));
 

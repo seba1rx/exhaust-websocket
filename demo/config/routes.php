@@ -15,6 +15,7 @@ $routes->post('/logout', [Auth::class, 'logout'])->api()->name('logout')->middle
 $routes->get('/me', [Auth::class, 'me'])->api()->name('me')->middleware([$credentials, 'auth'])->noStore();
 $routes->get('/tabs', [Realtime::class, 'tabs'])->api()->name('tabs')->middleware([$credentials, 'auth'])->noStore();
 $routes->get('/tabs/registry', [Realtime::class, 'registry'])->api()->name('tabs.registry')->middleware([$credentials, 'auth'])->noStore();
+$routes->get('/notices', [Realtime::class, 'notices'])->api()->name('notices')->middleware([$credentials, 'auth'])->noStore();
 $routes->post('/notify', [Realtime::class, 'notify'])->api()->name('notify')->middleware([$credentials, 'auth', 'csrf'])->noStore();
 $routes->post('/call', [Realtime::class, 'call'])->api()->name('call')->middleware([$credentials, 'auth', 'csrf'])->noStore();
 $routes->post('/call-async', [Realtime::class, 'callAsync'])->api()->name('call.async')->middleware([$credentials, 'auth', 'csrf'])->noStore();

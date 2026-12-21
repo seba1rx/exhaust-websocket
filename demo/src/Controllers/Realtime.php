@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Demo\Controllers;
 
+use Demo\Support\Wiring;
 use Exhaust\Response\Response;
 use ExhaustWebsocket\Channels;
 use ExhaustWebsocket\Exceptions\ServerUnavailable;
@@ -57,9 +58,25 @@ final class Realtime
     {
         $text = app()->request->json()['text'] ?? '';
         $text = is_string($text) ? mb_substr($text, 0, 500) : '';
+        $tenant = Session::identity()->tenant;
+        $pdo = Wiring::pdo();
+        $pdo->prepare('INSERT INTO demo_notices (tenant, text) VALUES (?, ?)')->execute([$tenant, $text]);
         $publisher = Websocket::services()->publisher;
-        $publisher->publish(Channels::tenant(Session::identity()->tenant), ['type' => 'notice', 'text' => $text]);
+        $publisher->publish(Channels::tenant($tenant), ['type' => 'notice', 'id' => (int) $pdo->lastInsertId(), 'text' => $text]);
         return $publisher->flush() > 0 ? Response::json(new \stdClass()) : Response::json(['queued' => true], 202);
+    }
+
+    /**
+     * Estado que el cliente pide tras reconectar: los últimos avisos de SU tenant (sale de la sesión, no del navegador).
+     *
+     * @return Response `{notices: [{id, text}]}`, del más antiguo al más nuevo.
+     */
+    public function notices(): Response
+    {
+        $select = Wiring::pdo()->prepare('SELECT id, text FROM demo_notices WHERE tenant = ? ORDER BY id DESC LIMIT 20');
+        $select->execute([Session::identity()->tenant]);
+        $rows = array_reverse($select->fetchAll(\PDO::FETCH_ASSOC));
+        return Response::json(['notices' => array_map(static fn (array $r): array => ['id' => (int) $r['id'], 'text' => $r['text']], $rows)]);
     }
 
     /**
