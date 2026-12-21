@@ -15,7 +15,12 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^12.1",
-        "seba1rx/exhaust": "@dev"
+        "seba1rx/exhaust": "@dev",
+        "seba1rx/tabmanager": "@dev"
+    },
+    "suggest": {
+        "seba1rx/exhaust": "Integración con exhaust (src/Exhaust)",
+        "seba1rx/tabmanager": "Respaldo de gestión de tabs; TabManagerIndex lo usa"
     },
     "autoload": {
         "psr-4": { "ExhaustWebsocket\\": "src/" }
@@ -25,6 +30,13 @@
     },
     "config": { "sort-packages": true },
     "repositories": {
+        "tabmanager": {
+            "type": "path",
+            "url": "../../tabmanager",
+            "options": {
+                "symlink": true
+            }
+        },
         "exhaust": {
             "type": "path",
             "url": "../../exhaust",
