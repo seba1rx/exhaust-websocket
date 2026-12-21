@@ -121,6 +121,33 @@ test.describe('fronteras del servidor', () => {
         }));
         expect(code).toBe(4501);
     });
+
+    test('un ticket válido conecta una sola vez: repetirlo (replay) no abre otra conexión', async ({ browser }) => {
+        test.skip(!DEMO, 'un solo uso: solo el package');
+        const ana = await open(await device(browser), 'acme.ana');
+        // el ticket es de un tab propio de la prueba: no toca la conexión de la página
+        const ticket = (await http(ana, 'POST', TICKET, { tab: 'tab-replay-1' })).body.ticket;
+
+        const outcome = await ana.evaluate(({ ticket }) => new Promise((resolve) => {
+            const attempt = (name) => new Promise((done) => {
+                const client = new Centrifuge(window.demo.wsUrl, { data: { ticket }, minReconnectDelay: 100, maxReconnectDelay: 200 });
+                client.on('connected', () => done({ name, connected: true, client }));
+                // el rechazo es temporal: el cliente reintenta con el mismo ticket y nunca entra; se da por rechazado a los 2 s
+                setTimeout(() => done({ name, connected: false, client }), 2000);
+                client.connect();
+            });
+            attempt('first').then(async (first) => {
+                const second = await attempt('second');
+                first.client.disconnect();
+                second.client.disconnect();
+                resolve({ first: first.connected, second: second.connected });
+            });
+        }), { ticket });
+
+        expect(outcome).toEqual({ first: true, second: false });
+        // el ticket nuevo de un cliente legítimo sí entra
+        await connected(ana);
+    });
 });
 
 test.describe('llamada del servidor al navegador', () => {
