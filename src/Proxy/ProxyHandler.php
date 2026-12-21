@@ -8,6 +8,7 @@ use ExhaustWebsocket\Channels;
 use ExhaustWebsocket\Contracts\CallStore;
 use ExhaustWebsocket\Contracts\LeaseStore;
 use ExhaustWebsocket\Contracts\TicketIssuer;
+use ExhaustWebsocket\Contracts\UsedTickets;
 use ExhaustWebsocket\Identity;
 use ExhaustWebsocket\Support\Clock;
 use ExhaustWebsocket\Support\SystemClock;
@@ -39,6 +40,7 @@ final class ProxyHandler
      * @param Clock $clock Fuente de la hora.
      * @param LoggerInterface $logger Registro; nunca recibe tickets ni datos de RPC.
      * @param TabRegistry|null $tabs Registro de tabs: connect y refresh anotan que el tab está vivo.
+     * @param UsedTickets|null $usedTickets Tickets ya usados: un ticket vale para una sola conexión.
      */
     public function __construct(
         private readonly TicketIssuer $tickets,
@@ -50,6 +52,7 @@ final class ProxyHandler
         private readonly Clock $clock = new SystemClock(),
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly ?TabRegistry $tabs = null,
+        private readonly ?UsedTickets $usedTickets = null,
     ) {
         $this->tenantRunner = $tenantRunner !== null
             ? \Closure::fromCallable($tenantRunner)
@@ -99,6 +102,11 @@ final class ProxyHandler
         $claims = $this->tickets->verify($ticket);
         if ($claims === null || $claims->version !== $this->leases->version($claims->who)) {
             return $this->gone();
+        }
+        // un ticket vale una vez: repetirlo (replay) no abre otra conexión. El error es temporal para que un cliente
+        // legítimo reintente con un ticket nuevo en vez de darse por vencido
+        if ($this->usedTickets !== null && !$this->usedTickets->consume($claims->id, $claims->expiresAt)) {
+            return $this->error(403, 'ticket_reused', true);
         }
         $this->record($claims->who, $claims->tab, $claims->device);
         return ['result' => [
@@ -193,10 +201,11 @@ final class ProxyHandler
     /**
      * @param int $code Código de error.
      * @param string $message Mensaje corto.
+     * @param bool $temporary Si es true, el cliente puede reintentar.
      * @return array<string, mixed>
      */
-    private function error(int $code, string $message): array
+    private function error(int $code, string $message, bool $temporary = false): array
     {
-        return ['error' => ['code' => $code, 'message' => $message]];
+        return ['error' => ['code' => $code, 'message' => $message] + ($temporary ? ['temporary' => true] : [])];
     }
 }

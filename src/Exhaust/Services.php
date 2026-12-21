@@ -19,6 +19,7 @@ use ExhaustWebsocket\Pdo\PdoOutbox;
 use ExhaustWebsocket\Proxy\ProxyHandler;
 use ExhaustWebsocket\Proxy\RpcRegistry;
 use ExhaustWebsocket\Pdo\PdoTabRegistry;
+use ExhaustWebsocket\Pdo\PdoUsedTickets;
 use ExhaustWebsocket\Server\CentrifugoServer;
 use ExhaustWebsocket\Tabs\TabLiveness;
 use ExhaustWebsocket\Tabs\TabReaper;
@@ -84,6 +85,7 @@ final readonly class Services
         $callTtl = $config['call_ttl'] ?? 5;
         $refresh = $config['refresh_seconds'] ?? 60;
         $tabs = new PdoTabRegistry($pdo, $prefix);
+        $usedTickets = new PdoUsedTickets($pdo, $prefix);
         $grace = $config['tab_grace_seconds'] ?? 3600;
         $liveness = new TabLiveness($tabs, $refresh, $grace);
         $publisher = new Publisher($server, new PdoOutbox($pdo, $prefix), logger: $logger);
@@ -96,14 +98,14 @@ final readonly class Services
             $publisher,
             new AccessService($leases, $server, $logger),
             new CallService($server, $calls, $callTtl),
-            new ProxyHandler($tickets, $leases, $calls, $rpc, $refresh, static fn (string $tenant, callable $fn): mixed => Tenant::run($tenant, $fn), logger: $logger, tabs: $tabs),
+            new ProxyHandler($tickets, $leases, $calls, $rpc, $refresh, static fn (string $tenant, callable $fn): mixed => Tenant::run($tenant, $fn), logger: $logger, tabs: $tabs, usedTickets: $usedTickets),
             $rpc,
             $config['proxy_secret'],
             $tabs,
             $liveness,
             new TabReaper($liveness, $tabs),
             // se conserva el doble de la gracia: un tab podado ya no puede marcarse como vencido
-            new Housekeeping($publisher, $calls, $tabs, 2 * $grace),
+            new Housekeeping($publisher, $calls, $tabs, 2 * $grace, usedTickets: $usedTickets),
         );
     }
 }

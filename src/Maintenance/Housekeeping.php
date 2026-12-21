@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ExhaustWebsocket\Maintenance;
 
 use ExhaustWebsocket\Contracts\CallStore;
+use ExhaustWebsocket\Contracts\UsedTickets;
 use ExhaustWebsocket\Outbox\Publisher;
 use ExhaustWebsocket\Support\Clock;
 use ExhaustWebsocket\Support\SystemClock;
@@ -19,6 +20,9 @@ use ExhaustWebsocket\Tabs\TabRegistry;
  */
 final class Housekeeping
 {
+    /** Segundos de desfase de reloj entre nodos que tolera el registro de tickets usados. */
+    private const TICKET_CLOCK_MARGIN = 60;
+
     /**
      * @param Publisher $publisher Publicación con cola y reintento.
      * @param CallStore $calls Llamadas pendientes.
@@ -26,6 +30,7 @@ final class Housekeeping
      * @param int $tabRetentionSeconds Cuánto se conserva un tab sin verse antes de podarlo. Debe superar la gracia de
      *        `TabLiveness`: un tab podado vuelve a ser «desconocido» y ya no se puede marcar como vencido.
      * @param Clock $clock Fuente de la hora.
+     * @param UsedTickets|null $usedTickets Tickets usados: se borran los ya vencidos.
      */
     public function __construct(
         private readonly Publisher $publisher,
@@ -33,6 +38,7 @@ final class Housekeeping
         private readonly ?TabRegistry $tabs,
         private readonly int $tabRetentionSeconds,
         private readonly Clock $clock = new SystemClock(),
+        private readonly ?UsedTickets $usedTickets = null,
     ) {
     }
 
@@ -46,6 +52,8 @@ final class Housekeeping
         $sent = $this->publisher->flush();
         $this->calls->purge($now);
         $purged = $this->tabs?->purge($now - $this->tabRetentionSeconds) ?? 0;
+        // con margen: un nodo con el reloj adelantado no debe olvidar un ticket que otro nodo aún acepta
+        $this->usedTickets?->purge($now - self::TICKET_CLOCK_MARGIN);
         return ['sent' => $sent, 'tabsPurged' => $purged];
     }
 }
