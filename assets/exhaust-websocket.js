@@ -17,6 +17,8 @@
  *   sí reintentan.
  * - La entrega es «al menos una vez»: descarta un mensaje repetido por su `_mid`.
  * - Solo ejecuta los métodos de `methods`; nunca evalúa lo que llega del servidor.
+ * - Tras reconectar, llama a `options.recover` (la app pide su estado por HTTP). Los avisos que lleguen mientras tanto se
+ *   retienen y se entregan después del estado, para que uno viejo no pise a uno nuevo. Reintenta si falla.
  * - Avisa `unavailable` tras varios fallos seguidos y `available` al conectar, sin oscilar con un fallo aislado.
  */
 (function (root) {
@@ -33,6 +35,9 @@
          * @param {() => object} [options.headers] Cabeceras para pedir el ticket (CSRF, X-TabManager-TabId).
          * @param {object} [options.methods] Métodos que PHP puede llamar: nombre => función(params).
          * @param {string|(() => Promise<string>|string)} [options.tabId] Id del tab; por defecto el de tabmanager o uno propio.
+         * @param {(() => Promise<any>)} [options.recover] Pide el estado actual por HTTP; se llama tras cada reconexión.
+         * @param {number} [options.recoverRetries=3] Reintentos de `recover` si falla.
+         * @param {number} [options.recoverRetryMs=500] Espera base entre reintentos (crece por intento).
          * @param {number} [options.unavailableAfter=3] Fallos seguidos antes de avisar `unavailable`.
          * @param {Function} [options.Centrifuge] Clase de centrifuge-js (por defecto la global).
          * @param {typeof fetch} [options.fetch] fetch inyectable.
@@ -47,6 +52,8 @@
             this._failures = 0;
             this._connectedOnce = false;
             this._seen = new Set();
+            this._recoverGen = 0;
+            this._held = null;
         }
 
         /** @returns {string} Id del dispositivo: el navegador (localStorage). */
@@ -106,7 +113,10 @@
                 this._setAvailable(true);
                 this._emit('connected', { client: ctx.client, reconnected: recovered });
                 // tras una reconexión se pudo perder algo: la app recupera su estado por HTTP
-                if (recovered) this._emit('recover', {});
+                if (recovered) {
+                    this._emit('recover', {});
+                    this._recover();
+                }
             });
             client.on('connecting', () => this._emit('connecting', {}));
             client.on('disconnected', (ctx) => {
@@ -124,6 +134,8 @@
         /** Corta la conexión y no reintenta. */
         stop() {
             this.stopped = true;
+            this._recoverGen++;
+            this._held = null;
             this.client?.disconnect();
         }
 
@@ -156,6 +168,38 @@
             return { ticket: (await res.json()).ticket };
         }
 
+        /** Pide el estado a la app; solo la última reconexión cuenta y los avisos recibidos mientras tanto esperan. */
+        async _recover() {
+            if (typeof this.options.recover !== 'function') return;
+            const gen = ++this._recoverGen;
+            this._held = [];
+            const retries = this.options.recoverRetries ?? 3;
+            const wait = this.options.recoverRetryMs ?? 500;
+            let state;
+            let ok = false;
+            for (let attempt = 0; attempt <= retries && !ok; attempt++) {
+                if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, wait * attempt));
+                if (gen !== this._recoverGen || this.stopped) return;
+                try {
+                    state = await this.options.recover();
+                    ok = true;
+                } catch (error) {
+                    if (FINAL_CODES.includes(error?.status)) {
+                        this.stopped = true;
+                        this.client.disconnect();
+                        this._held = null;
+                        this._emit('unauthorized', { status: error.status });
+                        return;
+                    }
+                }
+            }
+            if (gen !== this._recoverGen) return;
+            const held = this._held;
+            this._held = null;
+            this._emit(ok ? 'recovered' : 'recover_failed', ok ? { state } : {});
+            for (const message of held) this._emit('publication', message);
+        }
+
         _fail() {
             if (this.stopped) return;
             this._failures += 1;
@@ -173,6 +217,10 @@
                 if (this._seen.has(data._mid)) return;
                 this._seen.add(data._mid);
                 if (this._seen.size > SEEN_LIMIT) this._seen.delete(this._seen.values().next().value);
+            }
+            if (this._held && data?.type !== 'call') {
+                this._held.push({ channel, data });
+                return;
             }
             this._emit('publication', { channel, data });
             if (data?.type !== 'call') return;

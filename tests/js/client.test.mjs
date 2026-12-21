@@ -38,7 +38,7 @@ function make(overrides = {}) {
         ...overrides.options,
     });
     const events = [];
-    for (const type of ['connected', 'unauthorized', 'available', 'unavailable', 'publication', 'recover', 'disconnected']) {
+    for (const type of ['connected', 'unauthorized', 'available', 'unavailable', 'publication', 'recover', 'recovered', 'recover_failed', 'disconnected']) {
         ws.addEventListener(type, (e) => events.push([type, e.detail]));
     }
     return { ws, fetches, events, types: () => events.map((e) => e[0]) };
@@ -152,4 +152,100 @@ test('stop() corta la conexión y deja de contar fallos', async () => {
     ws.stop();
     for (let i = 0; i < 5; i++) await assert.rejects(FakeCentrifuge.last.options.getData());
     assert.equal(ws.available, true, 'parado a propósito no es una caída del servicio');
+});
+
+/** Una promesa que se resuelve o rechaza desde fuera. */
+function deferred() {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+}
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+test('tras reconectar pide el estado y entrega los avisos retenidos después de él, en orden', async () => {
+    const pending = deferred();
+    let calls = 0;
+    const { ws, events, types } = make({ options: { recover: () => { calls++; return pending.promise; } } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', { client: 'c1' });
+    assert.equal(calls, 0, 'la primera conexión no recupera nada');
+
+    FakeCentrifuge.last.fire('connected', { client: 'c2' });
+    assert.equal(calls, 1);
+    await FakeCentrifuge.last.fire('publication', { channel: 'tenant:acme', data: { n: 1, _mid: 'a' } });
+    await FakeCentrifuge.last.fire('publication', { channel: 'tenant:acme', data: { n: 2, _mid: 'b' } });
+    assert.equal(types().includes('publication'), false, 'retenidos mientras llega el estado');
+
+    pending.resolve({ items: [1, 2] });
+    await tick();
+    const order = events.filter(([t]) => ['recovered', 'publication'].includes(t));
+    assert.deepEqual(order.map(([t]) => t), ['recovered', 'publication', 'publication']);
+    assert.deepEqual(order[0][1], { state: { items: [1, 2] } });
+    assert.deepEqual(order.slice(1).map(([, d]) => d.data.n), [1, 2]);
+
+    await FakeCentrifuge.last.fire('publication', { channel: 'tenant:acme', data: { n: 3, _mid: 'c' } });
+    assert.equal(events.filter(([t]) => t === 'publication').length, 3, 'después ya no se retiene');
+});
+
+test('una llamada del servidor no espera al estado', async () => {
+    const pending = deferred();
+    const { ws } = make({ options: { recover: () => pending.promise, methods: { 'tab.state': () => ({ ok: 1 }) } } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    await FakeCentrifuge.last.fire('publication', { channel: 'tab:x', data: { type: 'call', id: 'i1', method: 'tab.state' } });
+    assert.deepEqual(FakeCentrifuge.last.rpcs, [['call.reply', { id: 'i1', result: { ok: 1 } }]]);
+    pending.resolve({});
+});
+
+test('si recuperar falla reintenta y, agotados los intentos, avisa y suelta lo retenido', async () => {
+    let calls = 0;
+    const { ws, events, types } = make({ options: { recoverRetries: 2, recoverRetryMs: 1, recover: async () => { calls++; throw new Error('500'); } } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    await FakeCentrifuge.last.fire('publication', { channel: 'c', data: { n: 1, _mid: 'a' } });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(calls, 3);
+    assert.deepEqual(types().filter((t) => ['recover_failed', 'publication'].includes(t)), ['recover_failed', 'publication']);
+    assert.equal(events.some(([t]) => t === 'recovered'), false);
+});
+
+test('un 401 al recuperar es definitivo', async () => {
+    const { ws, events } = make({ options: { recover: async () => { throw Object.assign(new Error('x'), { status: 401 }); } } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    await tick();
+    assert.deepEqual(events.filter(([t]) => t === 'unauthorized'), [['unauthorized', { status: 401 }]]);
+    assert.equal(ws.stopped, true);
+    assert.equal(FakeCentrifuge.last.disconnects >= 1, true);
+});
+
+test('si se reconecta otra vez, solo cuenta la última recuperación', async () => {
+    const first = deferred();
+    const second = deferred();
+    const queue = [first, second];
+    const { ws, events } = make({ options: { recover: () => queue.shift().promise } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    second.resolve({ v: 'nuevo' });
+    await tick();
+    first.resolve({ v: 'viejo' });
+    await tick();
+    assert.deepEqual(events.filter(([t]) => t === 'recovered'), [['recovered', { state: { v: 'nuevo' } }]]);
+});
+
+test('stop() cancela una recuperación en curso', async () => {
+    const pending = deferred();
+    const { ws, types } = make({ options: { recover: () => pending.promise } });
+    await ws.start();
+    FakeCentrifuge.last.fire('connected', {});
+    FakeCentrifuge.last.fire('connected', {});
+    ws.stop();
+    pending.resolve({});
+    await tick();
+    assert.equal(types().includes('recovered'), false);
 });
