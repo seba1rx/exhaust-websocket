@@ -14,6 +14,9 @@ use ExhaustWebsocket\Exhaust\Websocket;
 /** Lo que la demo hace con el servidor websocket: aviso al tenant, tabs conectados y llamadas a un tab. */
 final class Realtime
 {
+    /** Avisos que se conservan por tenant. */
+    private const KEEP_NOTICES = 100;
+
     /**
      * @return Response 503 `{error: websocket_unavailable}`.
      */
@@ -61,9 +64,24 @@ final class Realtime
         $tenant = Session::identity()->tenant;
         $pdo = Wiring::pdo();
         $pdo->prepare('INSERT INTO demo_notices (tenant, text) VALUES (?, ?)')->execute([$tenant, $text]);
+        $this->pruneNotices($pdo, $tenant);
         $publisher = Websocket::services()->publisher;
         $publisher->publish(Channels::tenant($tenant), ['type' => 'notice', 'id' => (int) $pdo->lastInsertId(), 'text' => $text]);
         return $publisher->flush() > 0 ? Response::json(new \stdClass()) : Response::json(['queued' => true], 202);
+    }
+
+    /**
+     * Conserva solo los últimos `KEEP_NOTICES` avisos del tenant: la tabla no crece sin límite aunque nadie la limpie.
+     *
+     * @param \PDO $pdo Conexión de la demo.
+     * @param string $tenant Tenant de la sesión.
+     * @return void
+     */
+    private function pruneNotices(\PDO $pdo, string $tenant): void
+    {
+        $pdo->prepare(
+            'DELETE FROM demo_notices WHERE tenant = ? AND id < (SELECT id FROM (SELECT id FROM demo_notices WHERE tenant = ? ORDER BY id DESC LIMIT 1 OFFSET ' . (self::KEEP_NOTICES - 1) . ') AS cutoff)',
+        )->execute([$tenant, $tenant]);
     }
 
     /**

@@ -310,6 +310,20 @@ test.describe('tabs', () => {
         await expect.poll(() => tabs(first)).not.toContain(secondId);
     });
 
+    test('los avisos guardados no crecen sin límite: se conservan los últimos 100 por tenant', async ({ browser }) => {
+        test.skip(!DEMO, 'estado de la demo sobre el package');
+        const ana = await open(await device(browser), 'acme.ana');
+        const carla = await open(await device(browser), 'globex.carla');
+        await http(carla, 'POST', '/notify', { text: 'uno-de-globex' });
+        await ana.evaluate(async () => { for (let i = 0; i < 130; i++) await window.demo.http('POST', '/notify', { text: `aviso ${i}` }); });
+
+        expect(Number(db('count-notices', 'acme').toString())).toBe(100);
+        expect(Number(db('count-notices', 'globex').toString())).toBe(1);
+        const kept = (await http(ana, 'GET', '/notices')).body.notices.map((n) => n.text);
+        expect(kept.at(-1)).toBe('aviso 129');
+        expect(kept).toHaveLength(20);
+    });
+
     test('tras perder la conexión el cliente recupera por HTTP el estado de su tenant y no el de otro', async ({ browser }) => {
         test.skip(!DEMO, 'recuperación de estado: solo el package');
         const notifier = await open(await device(browser), 'acme.ana');

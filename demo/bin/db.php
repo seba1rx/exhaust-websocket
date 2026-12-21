@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Prepara la base de la demo. Uso: `php demo/bin/db.php migrate|reset|bump <tenant.usuario>`
+ * Prepara la base de la demo. Uso: `php demo/bin/db.php migrate|reset|bump <tenant.usuario>|count-notices <tenant>`
  * Solo acepta las bases `exhaust_websocket_test` y `engeen_test`: `migrate` y `reset` borran datos.
  */
 
@@ -35,6 +35,11 @@ switch ($argv[1] ?? '') {
         $pdo->prepare('INSERT INTO ws_leases (user_key, version, device) VALUES (?, 9, ?) ON DUPLICATE KEY UPDATE version = 9, device = VALUES(device)')
             ->execute([$argv[2] ?? exit("Missing user\n"), 'otro-dispositivo']);
         break;
+    case 'count-notices':
+        $count = $pdo->prepare('SELECT COUNT(*) FROM demo_notices WHERE tenant = ?');
+        $count->execute([$argv[2] ?? exit("Missing tenant\n")]);
+        echo $count->fetchColumn(), "\n";
+        break;
     default:
-        exit("Usage: db.php migrate|reset|bump <tenant.user>\n");
+        exit("Usage: db.php migrate|reset|bump <tenant.user>|count-notices <tenant>\n");
 }
