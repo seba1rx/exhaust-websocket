@@ -265,6 +265,23 @@ test.describe('id de usuario', () => {
 });
 
 test.describe('tabs', () => {
+    test('el registro del websocket sigue a un tab: conectado, desconectado dentro de la gracia y vencido', async ({ browser }) => {
+        test.skip(!DEMO, 'registro de tabs: solo el package');
+        const context = await device(browser);
+        const watcher = await open(context, 'acme.ana');
+        const closing = await open(context, 'acme.ana');
+        const id = await tabId(closing);
+        const state = async () => (await http(watcher, 'GET', '/tabs/registry')).body.tabs[id]?.state;
+
+        await expect.poll(state).toBe('connected');
+        await closing.close(); // el navegador no avisa al backend
+
+        // renueva cada 4 s: a los 8 s sin renovar deja de estar conectado; la gracia de la prueba es de 16 s
+        await expect.poll(state, { timeout: 20_000 }).toBe('disconnected');
+        await expect.poll(state, { timeout: 25_000 }).toBe('expired');
+        expect(await tabs(watcher)).not.toContain(id);
+    });
+
     test('el servidor ve cada tab y deja de verlo al cerrarse, sin que el navegador avise', async ({ browser }) => {
         const context = await device(browser);
         const first = await open(context, 'acme.ana');

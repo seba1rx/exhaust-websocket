@@ -37,6 +37,18 @@ final class Realtime
     }
 
     /**
+     * Estado de los tabs del usuario según el registro del websocket (no llama a Centrifugo).
+     *
+     * @return Response `{healthy, tabs: {id: {state, lastSeen}}}`
+     */
+    public function registry(): Response
+    {
+        $liveness = Websocket::services()->liveness;
+        $tabs = array_map(static fn (array $t): array => ['state' => $t['state']->value, 'lastSeen' => $t['lastSeen']], $liveness->tabsOf(Session::identity()));
+        return Response::json(['healthy' => $liveness->healthy(), 'tabs' => $tabs === [] ? new \stdClass() : $tabs]);
+    }
+
+    /**
      * Aviso a todo el tenant del usuario. Se encola y se envía; si Centrifugo no responde queda para el reintento.
      *
      * @return Response 200 si se envió, 202 si quedó en cola.

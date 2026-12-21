@@ -12,6 +12,7 @@ const env = {
     WS_PING_INTERVAL: '3s',
     WS_PONG_TIMEOUT: '2s',
     WS_REFRESH_SECONDS: '4',
+    WS_TAB_GRACE_SECONDS: '16',
 };
 Object.assign(process.env, env);
 

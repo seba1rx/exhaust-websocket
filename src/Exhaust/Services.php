@@ -17,7 +17,11 @@ use ExhaustWebsocket\Pdo\PdoLeaseStore;
 use ExhaustWebsocket\Pdo\PdoOutbox;
 use ExhaustWebsocket\Proxy\ProxyHandler;
 use ExhaustWebsocket\Proxy\RpcRegistry;
+use ExhaustWebsocket\Pdo\PdoTabRegistry;
 use ExhaustWebsocket\Server\CentrifugoServer;
+use ExhaustWebsocket\Tabs\TabLiveness;
+use ExhaustWebsocket\Tabs\TabReaper;
+use ExhaustWebsocket\Tabs\TabRegistry;
 use ExhaustWebsocket\Ticket\HmacTicketIssuer;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -36,6 +40,9 @@ final readonly class Services
      * @param ProxyHandler $proxy Lógica de connect, refresh y rpc.
      * @param RpcRegistry $rpc Métodos que el navegador puede invocar.
      * @param string $proxySecret Secreto que Centrifugo envía a las rutas proxy.
+     * @param TabRegistry|null $tabs Registro de tabs («visto por última vez»).
+     * @param TabLiveness|null $liveness Estado de cada tab según el registro.
+     * @param TabReaper|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
      */
     public function __construct(
         public TicketIssuer $tickets,
@@ -48,13 +55,16 @@ final readonly class Services
         public ProxyHandler $proxy,
         public RpcRegistry $rpc,
         #[\SensitiveParameter] public string $proxySecret,
+        public ?TabRegistry $tabs = null,
+        public ?TabLiveness $liveness = null,
+        public ?TabReaper $reaper = null,
     ) {
     }
 
     /**
      * Arma los servicios con MySQL/MariaDB como almacén y `Tenant::run` para fijar el tenant en cada RPC.
      *
-     * @param array{centrifugo_url: string, api_key: string, ticket_key: string, proxy_secret: string, ticket_ttl?: int, refresh_seconds?: int, call_ttl?: int, table_prefix?: string} $config
+     * @param array{centrifugo_url: string, api_key: string, ticket_key: string, proxy_secret: string, ticket_ttl?: int, refresh_seconds?: int, call_ttl?: int, tab_grace_seconds?: int, table_prefix?: string} $config
      * @param \PDO $pdo Conexión de la app (la misma de sus transacciones: el outbox es transaccional).
      * @param RpcRegistry|null $rpc Métodos RPC; vacío por defecto.
      * @param LoggerInterface $logger Registro.
@@ -69,6 +79,9 @@ final readonly class Services
         $calls = new PdoCallStore($pdo, $prefix);
         $server = new CentrifugoServer($config['centrifugo_url'], $config['api_key']);
         $callTtl = $config['call_ttl'] ?? 5;
+        $refresh = $config['refresh_seconds'] ?? 60;
+        $tabs = new PdoTabRegistry($pdo, $prefix);
+        $liveness = new TabLiveness($tabs, $refresh, $config['tab_grace_seconds'] ?? 3600);
 
         return new self(
             $tickets,
@@ -78,9 +91,12 @@ final readonly class Services
             new Publisher($server, new PdoOutbox($pdo, $prefix), logger: $logger),
             new AccessService($leases, $server, $logger),
             new CallService($server, $calls, $callTtl),
-            new ProxyHandler($tickets, $leases, $calls, $rpc, $config['refresh_seconds'] ?? 60, static fn (string $tenant, callable $fn): mixed => Tenant::run($tenant, $fn), logger: $logger),
+            new ProxyHandler($tickets, $leases, $calls, $rpc, $refresh, static fn (string $tenant, callable $fn): mixed => Tenant::run($tenant, $fn), logger: $logger, tabs: $tabs),
             $rpc,
             $config['proxy_secret'],
+            $tabs,
+            $liveness,
+            new TabReaper($liveness, $tabs),
         );
     }
 }
