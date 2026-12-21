@@ -250,6 +250,23 @@ test.describe('Centrifugo caído (R4)', () => {
         const distinct = async () => [...new Map((await events(beto, 'publication')).map((e) => [e.data._mid, e.data.text])).values()].sort();
         await expect.poll(distinct).toEqual(['encolado', 'siguiente']);
     });
+
+    test('el comando de mantenimiento entrega lo encolado cuando Centrifugo vuelve', async ({ browser }) => {
+        test.skip(!DEMO, 'cola de publicación: solo el package');
+        const ana = await open(await device(browser), 'acme.ana');
+        const beto = await open(await device(browser), 'acme.beto');
+
+        centrifugo('STOP');
+        expect((await http(ana, 'POST', '/notify', { text: 'por-comando' })).status).toBe(202);
+        centrifugo('CONT');
+
+        // el reintento queda a 2 s; el comando es lo que un cron ejecutaría cada minuto, sin ninguna petición web
+        await ana.waitForTimeout(2500);
+        const out = execFileSync('php', ['demo/bin/console.php', 'websocket:maintain'], { encoding: 'utf8' });
+        expect(out).toMatch(/sent=[1-9]/);
+        const texts = async () => (await events(beto, 'publication')).map((e) => e.data.text);
+        await expect.poll(texts).toContain('por-comando');
+    });
 });
 
 test.describe('id de usuario', () => {
