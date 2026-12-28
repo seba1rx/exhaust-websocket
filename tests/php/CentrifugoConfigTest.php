@@ -71,6 +71,17 @@ final class CentrifugoConfigTest extends TestCase
         $this->assertSame(str_repeat('a', 24), $c['http_api']['key']);
     }
 
+    public function testTheProxyTimeoutIsFiveSecondsUnlessTheAppAsksForAnother(): void
+    {
+        $c = CentrifugoConfig::build($this->options());
+        $this->assertSame('5s', $c['client']['proxy']['connect']['timeout']);
+
+        $c = CentrifugoConfig::build(['proxy_timeout' => '30s'] + $this->options());
+        foreach ([$c['client']['proxy']['connect'], $c['client']['proxy']['refresh'], $c['rpc']['proxy']] as $p) {
+            $this->assertSame('30s', $p['timeout']);
+        }
+    }
+
     public function testTlsIsEnabledOnlyWithACertificate(): void
     {
         $c = CentrifugoConfig::build($this->options() + ['tls' => ['cert' => '/c.pem', 'key' => '/k.pem']]);
@@ -92,6 +103,9 @@ final class CentrifugoConfigTest extends TestCase
             'nivel de log raro' => [['log_level' => 'verbose']],
             'puertos iguales' => [['port' => 9000, 'internal_port' => 9000]],
             'puerto fuera de rango' => [['port' => 70000]],
+            'timeout del proxy sin unidad' => [['proxy_timeout' => '5']],
+            'timeout del proxy en cero' => [['proxy_timeout' => '0s']],
+            'timeout del proxy en milisegundos' => [['proxy_timeout' => '500ms']],
         ];
     }
 

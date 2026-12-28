@@ -24,7 +24,8 @@ final class CentrifugoConfig
      *   tls?: array{cert: string, key: string}|null,
      *   log_level?: string,
      *   ping_interval?: string,
-     *   pong_timeout?: string
+     *   pong_timeout?: string,
+     *   proxy_timeout?: string
      * } $options `app_url`: dónde llama Centrifugo a PHP (sin barra final). `origins`: orígenes del navegador, sin
      *   comodín. `tls`: certificado y clave; sin él Centrifugo habla HTTP plano (detrás de un proxy inverso con TLS).
      * @return array<string, mixed> Contenido de `centrifugo.json`.
@@ -65,10 +66,15 @@ final class CentrifugoConfig
             throw new \InvalidArgumentException('The public and the internal port must differ');
         }
 
+        $proxyTimeout = $options['proxy_timeout'] ?? '5s';
+        if (!preg_match('~^[1-9]\d{0,2}s$~', $proxyTimeout)) {
+            throw new \InvalidArgumentException("Invalid proxy_timeout '{$proxyTimeout}': use whole seconds, e.g. '5s'");
+        }
+
         // Solo Centrifugo conoce este encabezado: sin él las rutas proxy de la app responden 403.
         $proxy = static fn (string $path): array => [
             'endpoint' => $appUrl . $path,
-            'timeout' => '5s',
+            'timeout' => $proxyTimeout,
             'include_connection_meta' => true,
             'http' => ['static_headers' => ['X-Proxy-Secret' => $options['proxy_secret']]],
         ];

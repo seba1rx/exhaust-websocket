@@ -49,6 +49,7 @@ $config = ExhaustWebsocket\Server\CentrifugoConfig::build([
     'log_level' => $env('WS_LOG_LEVEL', 'warn'),
     'ping_interval' => $env('WS_PING_INTERVAL', '25s'),
     'pong_timeout' => $env('WS_PONG_TIMEOUT', '8s'),
+    'proxy_timeout' => $env('WS_PROXY_TIMEOUT', '5s'),
 ]);
 file_put_contents($var . '/centrifugo.json', json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 chmod($var . '/centrifugo.json', 0600);
