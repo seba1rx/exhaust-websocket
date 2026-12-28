@@ -56,6 +56,14 @@ final class PdoTabRegistry implements TabRegistry
     }
 
     /** {@inheritDoc} */
+    public function count(int $since): int
+    {
+        $select = $this->pdo->prepare("SELECT COUNT(*) FROM {$this->prefix}tabs WHERE last_seen >= ?");
+        $select->execute([$since]);
+        return (int) $select->fetchColumn();
+    }
+
+    /** {@inheritDoc} */
     public function forget(Identity $who, string $tab): void
     {
         $this->pdo->prepare("DELETE FROM {$this->prefix}tabs WHERE user_key = ? AND tab = ?")->execute([$who->key(), $tab]);

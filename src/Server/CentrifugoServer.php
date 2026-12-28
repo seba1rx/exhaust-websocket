@@ -42,6 +42,13 @@ final class CentrifugoServer implements Server
     }
 
     /** {@inheritDoc} */
+    public function info(float $timeout = 3.0): array
+    {
+        $nodes = $this->call('info', [], $timeout)['nodes'] ?? [];
+        return ['nodes' => count($nodes), 'clients' => (int) array_sum(array_map(static fn (array $n): int => (int) ($n['num_clients'] ?? 0), $nodes))];
+    }
+
+    /** {@inheritDoc} */
     public function disconnect(string $user, int $code, string $reason): void
     {
         $this->call('disconnect', ['user' => $user, 'disconnect' => ['code' => $code, 'reason' => $reason]]);
@@ -53,16 +60,17 @@ final class CentrifugoServer implements Server
      * @return array<string, mixed> El `result` de la respuesta.
      * @throws ServerUnavailable en cualquier fallo; el mensaje no incluye parámetros.
      */
-    private function call(string $method, array $params): array
+    private function call(string $method, array $params, ?float $timeout = null): array
     {
         $curl = curl_init(rtrim($this->baseUrl, '/') . '/api/' . $method);
         curl_setopt_array($curl, [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($params),
+            // `[]` es una lista y Centrifugo la rechaza (400): un cuerpo vacío debe ser el objeto `{}`
+            CURLOPT_POSTFIELDS => json_encode($params === [] ? new \stdClass() : $params),
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-API-Key: ' . $this->apiKey],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 1,
-            CURLOPT_TIMEOUT => $this->timeout,
+            CURLOPT_CONNECTTIMEOUT_MS => (int) (min(1.0, $timeout ?? 1.0) * 1000),
+            CURLOPT_TIMEOUT_MS => (int) (($timeout ?? $this->timeout) * 1000),
         ]);
         $body = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);

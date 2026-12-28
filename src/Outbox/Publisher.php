@@ -52,6 +52,14 @@ final class Publisher
     }
 
     /**
+     * @return array{pending: int, due: int, retrying: int, overdue_seconds: int} Estado de la cola (ver `Outbox::stats`).
+     */
+    public function backlog(): array
+    {
+        return $this->outbox->stats($this->clock->now());
+    }
+
+    /**
      * Envía lo pendiente. Un fallo deja el mensaje para más tarde y no lanza.
      *
      * @param int $limit Máximo de mensajes por pasada.

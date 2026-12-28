@@ -174,6 +174,38 @@ final class PdoStoresTest extends TestCase
         $this->assertFalse($used->consume('bbbbbbbbbbbbbbbbbbbbbbbb', 200));
     }
 
+    public function testOutboxStatsMatchTheInMemoryQueueAndSeeNoMessageContent(): void
+    {
+        $outbox = new PdoOutbox($this->pdo, self::PREFIX);
+        $memory = new \ExhaustWebsocket\Outbox\InMemoryOutbox();
+        $this->assertSame(['pending' => 0, 'due' => 0, 'retrying' => 0, 'overdue_seconds' => 0], $outbox->stats(1000));
+        foreach ([$outbox, $memory] as $queue) {
+            $queue->add('tenant:acme', ['a' => 1], 900);
+            $queue->add('tenant:acme', ['a' => 2], 950);
+            $queue->add('tenant:acme', ['a' => 3], 5000);   // aún no toca
+            $first = $queue->reserve(1, 1000, 60)[0];        // un intento en curso
+            $queue->retryAt($first->id, 1010);                // y vuelve a la cola, ya vencido
+        }
+
+        // a las 1030: el de 1010 (con un intento) y el de 950 están vencidos; el de 5000 no; el más viejo espera desde 950
+        $expected = ['pending' => 3, 'due' => 2, 'retrying' => 1, 'overdue_seconds' => 80];
+        $this->assertSame($expected, $memory->stats(1030), 'referencia en memoria');
+        $this->assertSame($expected, $outbox->stats(1030));
+    }
+
+    public function testTabRegistryCountsTabsSeenSinceAMoment(): void
+    {
+        $registry = new \ExhaustWebsocket\Pdo\PdoTabRegistry($this->pdo, self::PREFIX);
+        $registry->touch(new Identity('acme', 'ana'), 'tab-1', 'device-aaaa', 100);
+        $registry->touch(new Identity('acme', 'ana'), 'tab-2', 'device-aaaa', 200);
+        $registry->touch(new Identity('globex', 'ana'), 'tab-1', 'device-bbbb', 300);
+
+        $this->assertSame(3, $registry->count(0));
+        $this->assertSame(2, $registry->count(150));
+        $this->assertSame(1, $registry->count(300));
+        $this->assertSame(0, $registry->count(301));
+    }
+
     public function testTabRegistryKeepsTheLatestSightingPerUserAndTab(): void
     {
         $registry = new \ExhaustWebsocket\Pdo\PdoTabRegistry($this->pdo, self::PREFIX);

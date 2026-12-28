@@ -215,6 +215,10 @@ final class ProxyHandlerTest extends TestCase
             {
                 return 0;
             }
+            public function count(int $since): int
+            {
+                return 0;
+            }
         };
         $proxy = new ProxyHandler($this->tickets, $this->leases, $this->calls, $this->rpc, 60, null, $this->clock, tabs: $registry);
         $lease = $this->leases->claim($this->ana, 'dev-12345');

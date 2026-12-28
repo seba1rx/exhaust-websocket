@@ -50,6 +50,18 @@ final class InMemoryOutbox implements Outbox
         }
     }
 
+    /** {@inheritDoc} */
+    public function stats(int $now): array
+    {
+        $due = array_filter($this->rows, static fn (array $r): bool => $r['at'] <= $now);
+        return [
+            'pending' => count($this->rows),
+            'due' => count($due),
+            'retrying' => count(array_filter($this->rows, static fn (array $r): bool => $r['attempts'] > 0)),
+            'overdue_seconds' => $due === [] ? 0 : max(0, $now - min(array_column($due, 'at'))),
+        ];
+    }
+
     /**
      * @return int Mensajes que siguen en la cola.
      */

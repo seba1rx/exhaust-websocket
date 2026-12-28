@@ -36,4 +36,14 @@ interface Server
      * @throws ServerUnavailable
      */
     public function disconnect(string $user, int $code, string $reason): void;
+
+    /**
+     * Comprueba que Centrifugo responde y cuántas conexiones tiene.
+     *
+     * @param float $timeout Segundos máximos de espera: una comprobación de salud debe ser más corta que la del
+     *        sondeo que la llama.
+     * @return array{nodes: int, clients: int} Nodos y conexiones abiertas (suma de los nodos).
+     * @throws ServerUnavailable
+     */
+    public function info(float $timeout = 3.0): array;
 }

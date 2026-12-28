@@ -56,6 +56,19 @@ final class PdoOutbox implements Outbox
     }
 
     /** {@inheritDoc} */
+    public function stats(int $now): array
+    {
+        $select = $this->pdo->prepare(
+            "SELECT COUNT(*), COALESCE(SUM(available_at <= ?), 0), COALESCE(SUM(attempts > 0), 0),
+                    MIN(CASE WHEN available_at <= ? THEN available_at END)
+             FROM {$this->prefix}outbox"
+        );
+        $select->execute([$now, $now]);
+        [$pending, $due, $retrying, $oldest] = $select->fetch(\PDO::FETCH_NUM);
+        return ['pending' => (int) $pending, 'due' => (int) $due, 'retrying' => (int) $retrying, 'overdue_seconds' => $oldest === null ? 0 : max(0, $now - (int) $oldest)];
+    }
+
+    /** {@inheritDoc} */
     public function retryAt(int $id, int $at): void
     {
         $this->pdo->prepare("UPDATE {$this->prefix}outbox SET available_at = ? WHERE id = ?")->execute([$at, $id]);

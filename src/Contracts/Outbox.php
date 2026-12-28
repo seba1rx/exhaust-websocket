@@ -43,4 +43,14 @@ interface Outbox
      * @return void
      */
     public function retryAt(int $id, int $at): void;
+
+    /**
+     * Estado de la cola, para métricas. Sin contenido de mensajes ni canales.
+     *
+     * @param int $now Hora actual.
+     * @return array{pending: int, due: int, retrying: int, overdue_seconds: int} Mensajes en la cola; los ya vencidos
+     *         (pendientes de enviar); los que ya se intentaron alguna vez; y cuánto lleva esperando el más antiguo de los
+     *         vencidos (0 si no hay).
+     */
+    public function stats(int $now): array;
 }

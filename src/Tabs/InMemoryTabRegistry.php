@@ -38,6 +38,16 @@ final class InMemoryTabRegistry implements TabRegistry
     }
 
     /** {@inheritDoc} */
+    public function count(int $since): int
+    {
+        $n = 0;
+        foreach ($this->seen as $tabs) {
+            $n += count(array_filter($tabs, static fn (int $at): bool => $at >= $since));
+        }
+        return $n;
+    }
+
+    /** {@inheritDoc} */
     public function forget(Identity $who, string $tab): void
     {
         unset($this->seen[$who->key()][$tab]);

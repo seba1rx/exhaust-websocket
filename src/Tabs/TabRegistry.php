@@ -51,4 +51,10 @@ interface TabRegistry
      * @return int Tabs borrados: los vistos por última vez antes de esa hora.
      */
     public function purge(int $before): int;
+
+    /**
+     * @param int $since Segundo Unix; 0 cuenta todos los tabs registrados.
+     * @return int Tabs vistos por última vez en `$since` o después.
+     */
+    public function count(int $since): int;
 }

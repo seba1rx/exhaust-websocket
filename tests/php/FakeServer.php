@@ -39,6 +39,16 @@ final class FakeServer implements Server
         $this->disconnected[] = [$user, $code, $reason];
     }
 
+    /** @var int Conexiones que informa `info()`. */
+    public int $clients = 0;
+
+    /** {@inheritDoc} */
+    public function info(float $timeout = 3.0): array
+    {
+        $this->guard();
+        return ['nodes' => 1, 'clients' => $this->clients];
+    }
+
     /** @return void */
     private function guard(): void
     {
