@@ -99,7 +99,10 @@ de **usuario**:
 Al reiniciar caen **todas** las conexiones y cada cliente reconecta pasando por PHP (ticket y `/centrifugo/connect`).
 Medido con `php -S` (16 workers) y `bin/restart-load.sh`: con 1.000 clientes todos vuelven en ~6 s y la app sigue
 respondiendo; con 5.000 **no se recuperó ninguno en 120 s** y la app dejó de responder. Recomendaciones:
-- no reinicie con miles de usuarios conectados sin haber medido su propio PHP;
+- no reinicie con miles de usuarios conectados sin haber medido su propio PHP: con 5.000 la cola de PHP se llena de
+  pedidos que Centrifugo ya dio por perdidos (plazo de 5 s) y no se recupera sola;
+- acote la cola delante de PHP (backlog corto o límite de conexiones en el proxy inverso, para responder 503 rápido en
+  vez de encolar) y el número de procesos de php-fpm;
 - reinicie fuera de horas de uso y dimensione php-fpm para el número de conexiones simultáneas;
 - mida en su servidor con `bin/restart-load.sh <clientes> graceful 2` (los clientes de la prueba comparten máquina con
   el servidor, así que sobrestima la carga).
