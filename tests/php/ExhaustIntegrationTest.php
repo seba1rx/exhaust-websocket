@@ -237,7 +237,7 @@ final class ExhaustIntegrationTest extends TestCase
         }
         $this->http('POST', '/websocket/ticket', [], ['tab' => 'x.y'])->assertStatus(429);
     }
-    public function testRpcAndRefreshAreLimitedPerVerifiedUserWithATemporaryProxyError(): void
+    public function testRpcIsLimitedPerVerifiedUserWithATemporaryProxyError(): void
     {
         $this->loginAs('acme', 'ana', 'dispositivo-1');
         $version = Session::version() ?? 0;
@@ -253,8 +253,11 @@ final class ExhaustIntegrationTest extends TestCase
 
         $other = ['user' => 'acme.beto'] + $body;
         $this->assertArrayHasKey('result', $this->http('POST', '/centrifugo/rpc', $this->secret(), $other)->json(), 'otro usuario no queda limitado');
-        $refresh = $this->http('POST', '/centrifugo/refresh', $this->secret(), ['user' => 'acme.ana', 'meta' => ['ver' => $version]]);
-        $this->assertArrayHasKey('result', $refresh->json(), 'el refresh tiene su propio cupo');
+        // refresh no se limita: Centrifugo desconectaría al cliente si recibiera un error
+        for ($i = 0; $i < 300; $i++) {
+            $refresh = $this->http('POST', '/centrifugo/refresh', $this->secret(), ['user' => 'acme.ana', 'meta' => ['ver' => $version]]);
+            $this->assertArrayHasKey('result', $refresh->json());
+        }
     }
 
     public function testRequestsWithoutTheSharedSecretNeverSpendAUsersBudget(): void
@@ -275,8 +278,29 @@ final class ExhaustIntegrationTest extends TestCase
         $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
         $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
         $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(429);
+    }
+
+    /** @return array<string, array{0: array<string, mixed>}> */
+    public static function badLimits(): array
+    {
+        return [
+            'ruta desconocida' => [['connect' => [1, 1]]],
+            'refresh ya no se limita' => [['refresh' => [1, 1]]],
+            'máximo cero' => [['ticket' => [0, 60]]],
+            'sin ventana' => [['ticket' => [60]]],
+            'texto' => [['rpc' => ['60', '60']]],
+            'no es una lista' => [['rpc' => 60]],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $limits
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badLimits')]
+    public function testBadLimitsFailWhenTheRoutesAreRegisteredNotOnEveryRequest(array $limits): void
+    {
         $this->expectException(\InvalidArgumentException::class);
-        Routes::register(new Route(), [], ['connect' => [1, 1]]);
+        Routes::register(new Route(), [], $limits);
     }
 
     public function testCredentialVersionResolverReadsTheVersionOfTheUserInTheirTenant(): void
