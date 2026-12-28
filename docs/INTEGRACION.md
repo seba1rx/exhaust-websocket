@@ -121,7 +121,31 @@ Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($ta
 
 `tabmanager` sigue siendo el respaldo cuando el websocket no está disponible. Es una dependencia sugerida.
 
-## 9. Reglas que no se deben romper
+## 9. Límites de frecuencia y CSRF
+
+`Routes::register()` limita por **usuario** (no por IP) el ticket (60 por minuto) y el RPC (120 por minuto). El
+alias `ws.throttle:<máximo>,<segundos>,<ámbito>` lo implementa; los contadores van al `Cache::store()` de la app, que
+debe ser compartido entre procesos (el `FileCache` por defecto lo es; con varios nodos usa `DatabaseCache` o Redis).
+
+```php
+Routes::register($routes, ['csrf', $credentials], ['ticket' => [30, 60], 'rpc' => null]);  // cambiar o apagar (null)
+```
+
+- Superado el límite, el ticket responde `429` con `Retry-After`. El RPC responde (HTTP 200) un error temporal
+  `{code: 429, message: 'rate_limited'}` que llega al cliente.
+- El límite va **después** de `csrf` y `credentials`: lo que la autenticación rechaza no gasta el cupo del usuario.
+- `connect` no se limita (no hay identidad verificada, y cada intento exige un ticket firmado de un solo uso, que sí está
+  limitado). `refresh` tampoco: lo dispara Centrifugo, el navegador no puede llamarlo, y si respondiera un error
+  Centrifugo cerraría la conexión.
+- CSRF: el ticket exige el token de exhaust (`csrf`, 419 sin él). Las rutas `/centrifugo/*` **no** llevan CSRF: no las
+  llama un navegador, se protegen con el secreto compartido.
+- **El login es de la app** y debe limitarse por su cuenta. Cuenta los intentos *fallidos* (por cuenta e IP) y reinicia
+  el contador al acertar; ver `demo/src/Controllers/Auth.php`. Detrás de un proxy inverso configura
+  `request.trusted_proxies`: si no, todos los usuarios comparten IP y un atacante podría bloquear logins ajenos.
+- Las rutas propias de la app que publican o llaman a un tab (`/notify`, `/call` en la demo) llevan
+  `ws.throttle:<n>,60,session` al final de su lista de middlewares.
+
+## 10. Reglas que no se deben romper
 
 - Nunca publiques el puerto 8444 (API de Centrifugo) ni quites el secreto de `/centrifugo/*`.
 - Deja el log de Centrifugo en `warn`: en `info` escribe tickets y el contenido de los RPC.

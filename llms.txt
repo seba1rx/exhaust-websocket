@@ -117,6 +117,10 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 ---
 
+## Rate limits and CSRF
+
+`Routes::register($routes, $ticketMiddleware, $limits)` applies `ws.throttle:<max>,<seconds>,<scope>` per **user**, not per IP (behind Centrifugo every proxy call comes from loopback). Defaults: ticket 60/min (429 + `Retry-After`), rpc 120/min (HTTP 200 with the temporary error `{code: 429, message: 'rate_limited'}`). Change them with `['ticket' => [30, 60]]` or switch one off with `null`; unknown names and non-positive values throw when the routes are registered. The limit runs last, after `csrf` and `credentials`, so requests the authentication refuses do not spend the user's budget. `connect` and `refresh` are not limited on purpose (connect needs a single-use signed ticket; answering refresh with an error makes Centrifugo close the connection). Counters live in `Cache::store()`: it must be shared between processes. The ticket route requires the exhaust CSRF token (419 without it); `/centrifugo/*` takes no CSRF, only the shared secret. The app's own login must be limited by the app: count failed attempts per account and IP (see `demo/src/Controllers/Auth.php`).
+
 ## Errors the proxy returns to Centrifugo
 
 `403 ticket_reused` (temporary), `403 call_rejected`, `404 method_not_found`, `500 internal`. A failing store makes connect answer 500 (Centrifugo refuses the connection). Invalid or expired tickets, and tickets of a replaced credential, are refused.
@@ -127,4 +131,4 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 ## Not done yet
 
-The bridge to `engeen.js` commands (`html`, `toast`, `log` only), throttle and CSRF for every route, a real certificate, `systemd` units, metrics, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
+The bridge to `engeen.js` commands (`html`, `toast`, `log` only), a real certificate, `systemd` units, metrics, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
