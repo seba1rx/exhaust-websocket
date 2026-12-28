@@ -48,6 +48,8 @@ final class PushTest extends TestCase
             'toast eterno' => [static fn () => Push::new()->toast('info', 'x', 60000)],
             'log de un tipo desconocido' => [static fn () => Push::new()->log('fatal', 'x')],
             'log con detalle vacío' => [static fn () => Push::new()->log('info', 'x', '')],
+            'emojis que pasan de 2.000 unidades UTF-16' => [static fn () => Push::new()->toast('info', str_repeat('😀', 1001))],
+            'más de 20 elementos' => [static function () { $p = Push::new(); for ($i = 0; $i < 21; $i++) { $p = $p->text("el{$i}", 'x'); } }],
             'id con espacios' => [static fn () => Push::new()->text('a b', 'x')],
             'id con comillas' => [static fn () => Push::new()->text('a"onload=', 'x')],
             'id vacío' => [static fn () => Push::new()->text('', 'x')],

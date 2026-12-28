@@ -21,8 +21,11 @@ final class Push
     /** Tipos de línea de consola que acepta el puente. */
     public const LOG_TYPES = ['debug', 'info', 'warning', 'error'];
 
-    /** Máximo de caracteres de un texto (el puente descarta lo que pase de ahí). */
+    /** Máximo de un texto, en unidades UTF-16 (como cuenta el cliente: pasado ese largo el puente lo descarta). */
     public const MAX_TEXT = 2000;
+
+    /** Máximo de elementos de página (`text`) por aviso; el puente descarta los que pasen de 20. */
+    public const MAX_ELEMENTS = 20;
 
     /**
      * @param array<string, array<string, mixed>> $commands Comandos ya validados.
@@ -87,6 +90,9 @@ final class Push
             throw new \InvalidArgumentException('Invalid element id');
         }
         self::assertText($text);
+        if (!isset($this->commands['html'][$elementId]) && count($this->commands['html'] ?? []) >= self::MAX_ELEMENTS) {
+            throw new \InvalidArgumentException('A push can set at most ' . self::MAX_ELEMENTS . ' elements');
+        }
         return $this->with('html', $elementId, $text);
     }
 
@@ -132,11 +138,12 @@ final class Push
     /**
      * @param string $text Texto a comprobar.
      * @return void
-     * @throws \InvalidArgumentException si está vacío o es demasiado largo.
+     * @throws \InvalidArgumentException si está vacío o es demasiado largo (en unidades UTF-16).
      */
     private static function assertText(string $text): void
     {
-        if ($text === '' || mb_strlen($text) > self::MAX_TEXT) {
+        // el cliente corta por unidades UTF-16 (`String.length`), no por caracteres: un emoji cuenta 2
+        if ($text === '' || intdiv(strlen(mb_convert_encoding($text, 'UTF-16LE', 'UTF-8')), 2) > self::MAX_TEXT) {
             throw new \InvalidArgumentException('A text must have between 1 and ' . self::MAX_TEXT . ' characters');
         }
     }
