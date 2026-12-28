@@ -101,7 +101,9 @@ Medido con `php -S` (16 workers) y `bin/restart-load.sh`: con 1.000 clientes tod
 respondiendo; con 5.000 **no se recuperó ninguno en 120 s** y la app dejó de responder. Recomendaciones:
 - no reinicie con miles de usuarios conectados sin haber medido su propio PHP: con 5.000 la cola de PHP se llena de
   pedidos que Centrifugo ya dio por perdidos (plazo de 5 s) y no se recupera sola;
-- acote la cola delante de PHP (un rechazo dentro de PHP no basta: se probó y no recuperó nada) (backlog corto o límite de conexiones en el proxy inverso, para responder 503 rápido en
+- ponga un límite de pedidos simultáneos hacia PHP delante de él (con nginx: `limit_conn` por servidor y
+  `limit_conn_status 503`; medido con un tope de 32 y 16 workers, sin él 2.500 clientes no se recuperaban y con él sí en
+  ~70 s). Un rechazo dentro de PHP no basta: se probó y no recuperó nada (backlog corto o límite de conexiones en el proxy inverso, para responder 503 rápido en
   vez de encolar) y el número de procesos de php-fpm;
 - reinicie fuera de horas de uso y dimensione php-fpm para el número de conexiones simultáneas;
 - mida en su servidor con `bin/restart-load.sh <clientes> graceful 2` (los clientes de la prueba comparten máquina con
