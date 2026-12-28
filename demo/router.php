@@ -9,6 +9,8 @@ $files = [
     '/app.js' => [__DIR__ . '/public/app.js', 'text/javascript'],
     '/centrifuge.js' => [dirname(__DIR__) . '/node_modules/centrifuge/dist/centrifuge.js', 'text/javascript'],
     '/exhaust-websocket.js' => [dirname(__DIR__) . '/assets/exhaust-websocket.js', 'text/javascript'],
+    '/exhaust-websocket-engeen.js' => [dirname(__DIR__) . '/assets/exhaust-websocket-engeen.js', 'text/javascript'],
+    '/engeen.js' => [dirname(__DIR__) . '/vendor/seba1rx/exhaust/resources/js/engeen.js', 'text/javascript'],
 ];
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($files[$path])) {
     header('Content-Type: ' . $files[$path][1]);

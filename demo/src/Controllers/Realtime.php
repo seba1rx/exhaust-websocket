@@ -7,6 +7,7 @@ namespace Demo\Controllers;
 use Demo\Support\Wiring;
 use Exhaust\Response\Response;
 use ExhaustWebsocket\Channels;
+use ExhaustWebsocket\Engeen\Push;
 use ExhaustWebsocket\Exceptions\ServerUnavailable;
 use ExhaustWebsocket\Exhaust\Session;
 use ExhaustWebsocket\Exhaust\Websocket;
@@ -67,6 +68,26 @@ final class Realtime
         $this->pruneNotices($pdo, $tenant);
         $publisher = Websocket::services()->publisher;
         $publisher->publish(Channels::tenant($tenant), ['type' => 'notice', 'id' => (int) $pdo->lastInsertId(), 'text' => $text]);
+        return $publisher->flush() > 0 ? Response::json(new \stdClass()) : Response::json(['queued' => true], 202);
+    }
+
+    /**
+     * Manda un aviso engeen (toast, línea de consola y texto en la página) a todos los tabs del propio usuario. Los
+     * textos llegan del navegador y se publican tal cual: es el puente quien los trata como texto.
+     *
+     * @return Response 200 si se envió, 202 si quedó en cola, 422 si un texto no es válido.
+     */
+    public function push(): Response
+    {
+        $body = app()->request->json();
+        $text = static fn (string $key): string => is_string($body[$key] ?? null) ? $body[$key] : '';
+        try {
+            $push = Push::new()->toast('info', $text('toast'))->log('info', $text('log'))->text('push-target', $text('html'));
+        } catch (\InvalidArgumentException) {
+            return Response::json(['error' => 'invalid_push'], 422);
+        }
+        $publisher = Websocket::services()->publisher;
+        $publisher->publish(Channels::user(Session::identity()), $push->toArray());
         return $publisher->flush() > 0 ? Response::json(new \stdClass()) : Response::json(['queued' => true], 202);
     }
 

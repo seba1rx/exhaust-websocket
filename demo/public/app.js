@@ -41,6 +41,22 @@ const ws = new ExhaustWebsocket({
 });
 demo.ws = ws;
 
+// engeen.js con un driver de diálogos mínimo que, como los reales (SweetAlert2, Notiflix), pone el título del toast
+// como HTML: sin el escape del puente, un `onerror` en el título ejecutaría código.
+demo.pwned = 0;
+demo.rejected = [];
+demo.logLines = [];
+Engeen.setDialogDriver({
+    toast: ({ type, title }) => { const el = document.createElement('div'); el.className = `toast ${type}`; el.innerHTML = title; document.getElementById('toasts').append(el); },
+    dialog: () => {},
+    close: () => { demo.dialogsClosed = (demo.dialogsClosed ?? 0) + 1; },
+    loading: () => {},
+});
+const consoleLog = console.log;
+console.log = (...args) => { demo.logLines.push(args.map(String).join(' ')); consoleLog(...args); };
+ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept: (channel) => channel.startsWith('user:'), htmlTargets: ['push-target'] });
+ws.addEventListener('engeen_rejected', (e) => demo.rejected.push(e.detail.reason));
+
 ws.addEventListener('connected', (e) => { demo.clientId = e.detail.client; $('status').textContent = 'conectado'; log('connected'); });
 ws.addEventListener('connecting', () => { $('status').textContent = 'conectando'; });
 ws.addEventListener('disconnected', (e) => {

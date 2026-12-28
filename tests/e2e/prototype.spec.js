@@ -489,3 +489,65 @@ test.describe('tabs', () => {
         expect(await tabId(sleeper)).toBe(id);
     });
 });
+
+test.describe('puente con engeen.js', () => {
+    test.skip(!DEMO, 'puente: solo el package');
+    const XSS = '<img src=x onerror="window.demo.pwned=1">';
+    const publish = async (request, channel, data) => {
+        const key = JSON.parse(fs.readFileSync(`${process.env.WS_VAR_DIR}/secrets.json`)).api_key;
+        const res = await request.post(`http://127.0.0.1:${process.env.WS_INTERNAL_PORT}/api/publish`, { headers: { 'X-API-Key': key }, data: { channel, data } });
+        expect(res.status()).toBe(200);
+    };
+
+    test('un aviso muestra toast, consola y texto, y un <img onerror> llega como texto en los tres', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        const res = await http(ana, 'POST', '/push', { toast: `Listo ${XSS}`, log: `linea ${XSS}`, html: XSS });
+        expect(res.status).toBe(200);
+
+        await expect(ana.locator('#toasts .toast')).toHaveCount(1);
+        await expect(ana.locator('#push-target')).toHaveText(XSS);
+        expect(await ana.locator('#toasts img, #push-target img').count()).toBe(0);
+        expect(await ana.locator('#toasts .toast').innerHTML()).toContain('&lt;img');
+        expect(await ana.evaluate(() => window.demo.pwned)).toBe(0);
+        expect(await ana.evaluate(() => window.demo.logLines.some((l) => l.includes('linea')))).toBe(true);
+    });
+
+    test('un aviso publicado con comandos de más ignora script, dialog y echo pero muestra el toast', async ({ browser, request }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        await publish(request, 'user:acme.ana', {
+            type: 'engeen',
+            commands: { script: 'window.demo.pwned = 1', dialog: { info: { title: 'x' } }, echo: '<html><body>secuestrada</body></html>', toast: { success: { title: 'visible' } } },
+        });
+        await expect(ana.locator('#toasts .toast')).toHaveText('visible');
+        expect(await ana.evaluate(() => window.demo.pwned)).toBe(0);
+        expect(await ana.locator('#status').textContent()).toBe('conectado');
+        expect(await ana.evaluate(() => window.demo.rejected.some((r) => r.startsWith('commands_not_allowed')))).toBe(true);
+    });
+
+    test('un aviso no cierra el diálogo que el usuario tiene abierto', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        expect((await http(ana, 'POST', '/push', { toast: 'aviso', log: 'x', html: 'y' })).status).toBe(200);
+        await expect(ana.locator('#toasts .toast')).toHaveCount(1);
+        // `Engeen.executeCommands` termina llamando a `close()` del driver cuando la respuesta no trae `dialog`
+        expect(await ana.evaluate(() => window.demo.dialogsClosed ?? 0)).toBe(0);
+    });
+
+    test('el aviso llega solo al usuario que lo pidió, no a otro del mismo tenant', async ({ browser }) => {
+        const anaDevice = await device(browser); // un dispositivo por usuario
+        const ana = await open(anaDevice, 'acme.ana');
+        const beto = await open(await device(browser), 'acme.beto');
+        await http(ana, 'POST', '/push', { toast: 'solo para ana', log: 'x', html: 'y' });
+        await expect(ana.locator('#toasts .toast')).toHaveText('solo para ana');
+        await ana.waitForTimeout(1000);
+        expect(await beto.locator('#toasts .toast').count()).toBe(0);
+        expect(await beto.locator('#push-target').textContent()).toBe('—');
+    });
+
+    test('un texto que el servidor no admite se rechaza con 422 y no se publica', async ({ browser }) => {
+        const ana = await open(await device(browser), 'acme.ana');
+        expect((await http(ana, 'POST', '/push', { toast: '', log: 'x', html: 'y' })).status).toBe(422);
+        expect((await http(ana, 'POST', '/push', { toast: 'x', log: 'x', html: 'y'.repeat(5000) })).status).toBe(422);
+        await ana.waitForTimeout(500);
+        expect(await ana.locator('#toasts .toast').count()).toBe(0);
+    });
+});
