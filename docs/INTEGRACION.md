@@ -107,7 +107,45 @@ Mientras un tab estuvo desconectado pudo perder avisos. Con `options.recover` el
   (`notices`).
 - Acota lo que guardas: la demo poda a los últimos 100 avisos por tenant, o la tabla crece sin límite.
 
-## 8. Tabs vencidos y `tabmanager`
+## 8. Avisos con `engeen.js` (toast, consola y texto)
+
+El puente deja que el servidor muestre un toast, escriba en la consola o ponga texto en un elemento de la página, usando el
+`engeen.js` de exhaust. **Solo esas tres cosas**: `script`, `dialog`, `echo`, `assignValue`, `includeScript` e
+`includeCss` nunca se ejecutan por esta vía, aunque lleguen en el aviso.
+
+```php
+use ExhaustWebsocket\Engeen\Push;
+
+$publisher->publish(Channels::user($who), Push::new()
+    ->toast('success', 'Listo', 4000)          // tipos: info, success, warning, error, question
+    ->log('info', 'Importación terminada')     // tipos: debug, info, warning, error
+    ->text('estado', 'Terminado')              // texto del elemento con id="estado"
+    ->toArray());
+```
+
+```html
+<script src="/exhaust-websocket.js"></script>
+<script src="/exhaust-websocket-engeen.js"></script>   <!-- después del cliente -->
+<script src="/engeen.js"></script>                     <!-- con su driver de diálogos registrado -->
+<script>
+    ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept: (channel) => channel.startsWith('user:') });
+</script>
+```
+
+- **Lo que llega por un canal no es de confianza.** `html` y los toast de `engeen.js` interpretan HTML (un `<img onerror>`
+  ejecuta código). Por eso el puente trata los textos como **texto**: `html` usa `textContent` y el título del toast se
+  escapa. Mande texto plano y no lo escape en PHP (se vería doble). `trustHtml: true` los deja pasar tal cual; úselo solo si
+  cada valor de usuario se escapó en PHP.
+- No usa `Engeen.executeCommands`: al terminar cierra el diálogo abierto, y un aviso no debe cerrarle al usuario el diálogo
+  en el que trabaja.
+- `Push` valida tipos, largos (2.000 caracteres), duración (1–10 s) e ids; el puente vuelve a validar y descarta lo que no
+  encaja, avisando con el evento `engeen_rejected` (`detail.reason`).
+- Use `accept` para limitarlo a los canales que quiera (p. ej. solo `user:`): un aviso de otro canal se ignora, y
+  `htmlTargets: ['estado']` para que `html` solo pueda escribir en esos ids (por defecto, en cualquiera de la página).
+- Un aviso es como cualquier otro: pasa por el outbox, se entrega al menos una vez y se descarta el repetido por su `_mid`.
+  Los que lleguen durante una recuperación (sección 7) se aplican después del estado.
+
+## 9. Tabs vencidos y `tabmanager`
 
 El registro de tabs del package clasifica cada tab: *Connected*, *Disconnected* (dentro del plazo de gracia),
 *Expired* o *Unknown* (nunca visto: se deja a `tabmanager`). `TabReaper` solo **marca como inactivos** los tabs
@@ -123,7 +161,7 @@ Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($ta
 
 `tabmanager` sigue siendo el respaldo cuando el websocket no está disponible. Es una dependencia sugerida.
 
-## 9. Límites de frecuencia y CSRF
+## 10. Límites de frecuencia y CSRF
 
 `Routes::register()` limita por **usuario** (no por IP) el ticket (60 por minuto) y el RPC (120 por minuto). El
 alias `ws.throttle:<máximo>,<segundos>,<ámbito>` lo implementa; los contadores van al `Cache::store()` de la app, que
@@ -147,7 +185,7 @@ Routes::register($routes, ['csrf', $credentials], ['ticket' => [30, 60], 'rpc' =
 - Las rutas propias de la app que publican o llaman a un tab (`/notify`, `/call` en la demo) llevan
   `ws.throttle:<n>,60,session` al final de su lista de middlewares.
 
-## 10. Métricas y `/ready`
+## 11. Métricas y `/ready`
 
 ```php
 // bootstrap.php, tras Websocket::use(...)
@@ -182,7 +220,7 @@ Solo hay números agregados, sin etiquetas: ni tenants, ni usuarios, ni canales.
   `prometheus` y se sirven en `/metrics` del **puerto interno** (loopback). El puerto público responde 404. No publiques
   el interno; si hay que scrapearlo desde otra máquina, hazlo por un túnel o un proxy con autenticación.
 
-## 11. Reglas que no se deben romper
+## 12. Reglas que no se deben romper
 
 - Nunca publiques el puerto 8444 (API de Centrifugo) ni quites el secreto de `/centrifugo/*`.
 - Deja el log de Centrifugo en `warn`: en `info` escribe tickets y el contenido de los RPC.

@@ -106,6 +106,10 @@ await ws.start();  // ws.stop() to leave; ExhaustWebsocket.deviceId() is stable 
 
 ---
 
+## engeen.js bridge (toast, log, html)
+
+`assets/exhaust-websocket-engeen.js` (`ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept })`, load it after the client) applies publications `{type: 'engeen', commands: {toast, log, html}}`; build them in PHP with `ExhaustWebsocket\Engeen\Push` (`toast`, `log`, `text`, validated, immutable). Only those three commands run; `script`, `dialog`, `echo`, `assignValue`, `includeScript` and `includeCss` are dropped (event `engeen_rejected`). Channel data is untrusted: by default `html` is set as `textContent` and the toast title is escaped, so send plain text and do not escape it in PHP; `trustHtml: true` disables that and is only for values already escaped in PHP. It does not call `Engeen.executeCommands` because that closes the open dialog. Use `accept` to limit the channels (e.g. `user:` only) and `htmlTargets` to limit which element ids `html` may write to.
+
 ## Tabs and `seba1rx/tabmanager`
 
 A tab registry records the last renewal of each tab, without calling Centrifugo. States (`TabLiveness`): Connected (renewed within 2 x refresh), Disconnected (within the grace period, 1 h by default: data kept), Expired, Unknown (never seen: left to tabmanager). `TabReaper::reap($who, $index)` only **marks** Expired tabs inactive (`TabManagerIndex` calls `markInactiveTab`); it never deletes (tabmanager's `cleanupInactiveTabs` does) and does nothing while no tab has renewed in 120 s (Centrifugo may be down). It must run inside a request of the user's session, because tabmanager keeps its data in that session: not in cron.
@@ -139,4 +143,4 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 ## Not done yet
 
-The bridge to `engeen.js` commands (`html`, `toast`, `log` only), a real certificate, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
+A real certificate, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
