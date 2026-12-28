@@ -107,7 +107,13 @@ const onMessage = (m) => {
 
 /** Entra con el usuario `load.u<i>` y guarda su cookie y su token CSRF. */
 const login = async (i) => {
-    const res = await fetch(`${APP}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant: 'load', name: `u${i}`, password: 'demo', device: 'load-device' }) });
+    let res;
+    // un proxy delante de PHP puede rechazar (503/504) mientras se entra en masa: se reintenta
+    for (let attempt = 0; attempt < 8; attempt++) {
+        res = await fetch(`${APP}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant: 'load', name: `u${i}`, password: 'demo', device: 'load-device' }) });
+        if (res.status < 500) break;
+        await sleep(500 * (attempt + 1));
+    }
     if (res.status !== 200) throw new Error(`login ${i}: ${res.status}`);
     return { cookie: res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; '), csrf: (await res.json()).csrf };
 };
@@ -126,6 +132,8 @@ const stop = (signal) => new Promise((resolve) => { server.once('exit', resolve)
 const waitHealthy = async () => { while (!(await healthy())) await sleep(50); };
 
 start();
+// si el arnés cae (p. ej. un login falla) no deja un Centrifugo huérfano ocupando los puertos
+process.on('exit', () => server?.kill('SIGKILL'));
 await waitHealthy();
 
 const sessions = new Array(N);
@@ -181,7 +189,7 @@ const probeStats = () => Object.fromEntries(Object.entries(probe).map(([ph, v]) 
 }));
 const marks = { 50: null, 90: null, 99: null, 100: null };
 const series = [];
-const limit = ready + 120_000;
+const limit = ready + Number(process.env.RECOVERY_SECONDS ?? 120) * 1000;
 while (Date.now() < limit && marks[100] === null) {
     const now = count();
     series.push([Math.round((Date.now() - ready) / 100) / 10, now]);
