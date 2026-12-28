@@ -1,0 +1,23 @@
+# Una pasada de `websocket:maintain`: entrega la cola de publicación y limpia llamadas, tabs y tickets vencidos.
+# Lo lanza exhaust-websocket-maintain.timer cada minuto. Alternativa a `schedule:run` en cron: usa una u otra, no ambas.
+# Ajusta User, WorkingDirectory y la ruta de PHP a la app.
+[Unit]
+Description=ExhaustWebsocket maintenance (outbox delivery and cleanup)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/app
+ExecStart=/usr/bin/php console websocket:maintain
+# una pasada no debe durar más que el intervalo del temporizador
+TimeoutStartSec=55
+SyslogIdentifier=exhaust-websocket-maintain
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077

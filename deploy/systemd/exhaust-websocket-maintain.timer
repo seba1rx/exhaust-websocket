@@ -1,0 +1,12 @@
+[Unit]
+Description=Run ExhaustWebsocket maintenance every minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+# la pasada que se perdió con el equipo apagado no se recupera: la siguiente cubre lo pendiente
+Persistent=no
+Unit=exhaust-websocket-maintain.service
+
+[Install]
+WantedBy=timers.target

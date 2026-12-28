@@ -1,0 +1,56 @@
+# Centrifugo para ExhaustWebsocket. Se instala en /etc/systemd/system/ (ver docs/DESPLIEGUE.md).
+# Rutas por defecto: binario /usr/local/bin/centrifugo, configuración /etc/exhaust-websocket/centrifugo.json
+# (la escribe `websocket:config`; lleva secretos: modo 0640, dueño root, grupo centrifugo).
+[Unit]
+Description=Centrifugo (websocket server for ExhaustWebsocket)
+Documentation=https://centrifugal.dev/
+After=network-online.target
+Wants=network-online.target
+# un fallo de configuración no debe reiniciarse en bucle: 10 intentos por minuto y se detiene
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=centrifugo
+Group=centrifugo
+# no arranca (ni reinicia) con una configuración inválida
+ExecStartPre=/usr/local/bin/centrifugo checkconfig -c /etc/exhaust-websocket/centrifugo.json
+ExecStart=/usr/local/bin/centrifugo -c /etc/exhaust-websocket/centrifugo.json
+# también si sale «limpio» sin que nadie lo pidiera; `systemctl stop` no lo reinicia
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+# cada conexión es un descriptor de archivo (más los de la API y los registros): 5.000 conexiones piden unos 10.000
+LimitNOFILE=65536
+# los registros van al journal: `journalctl -u centrifugo`. El nivel lo fija la configuración (warn)
+SyslogIdentifier=centrifugo
+
+# endurecimiento: solo escucha en la red, no escribe en el disco y no puede ganar privilegios
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
