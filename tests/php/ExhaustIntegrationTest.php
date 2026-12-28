@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace ExhaustWebsocket\Tests;
 
 use Exhaust\App;
+use Exhaust\Cache\ArrayCache;
+use Exhaust\Cache\Cache;
 use Exhaust\Http\Pipeline;
 use Exhaust\Routing\Route;
 use Exhaust\Routing\Router;
@@ -41,6 +43,10 @@ final class ExhaustIntegrationTest extends TestCase
     private RpcRegistry $rpc;
     /** @var list<string|int|null> */
     private array $tenantSeenByRpc = [];
+    /** @var array<string, array{0: int, 1: int}|null> Límites que usa `router()`. */
+    private array $limits = [];
+    /** @var list<string> Middlewares del ticket que usa `router()`. */
+    private array $ticketMiddleware = [];
 
     protected function setUp(): void
     {
@@ -65,10 +71,12 @@ final class ExhaustIntegrationTest extends TestCase
             self::SECRET,
         ));
         $_SESSION = [];
+        Cache::use(new ArrayCache());
     }
 
     protected function tearDown(): void
     {
+        Cache::use(null);
         Websocket::reset();
         Tenant::clear();
         Tenant::forgetListeners();
@@ -79,7 +87,7 @@ final class ExhaustIntegrationTest extends TestCase
     protected function router(): Router
     {
         $routes = new Route();
-        Routes::register($routes, []);
+        Routes::register($routes, $this->ticketMiddleware, $this->limits);
         return new Router($routes->all());
     }
 
@@ -189,6 +197,86 @@ final class ExhaustIntegrationTest extends TestCase
 
         $this->leases->claim(new Identity('acme', 'ana'), 'otro-dispositivo');
         $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(401);
+    }
+
+    public function testTicketsAreLimitedPerUserAndOneUserDoesNotSpendAnothersBudget(): void
+    {
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+        for ($i = 0; $i < 60; $i++) {
+            $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
+        }
+        $over = $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345']);
+        $over->assertStatus(429);
+        $this->assertNotEmpty($over->header('Retry-After'));
+
+        // otro usuario, aunque comparta la IP (aquí no hay IP: todos son iguales para un límite por IP), sigue entrando
+        $this->loginAs('acme', 'beto', 'dispositivo-2');
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
+        // y el mismo id de usuario en otro tenant es otro balde
+        $this->loginAs('globex', 'ana', 'dispositivo-3');
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
+    }
+
+    public function testARequestTheAuthenticationRefusesDoesNotSpendTheUsersTicketBudget(): void
+    {
+        $this->ticketMiddleware = ['credentials:ExhaustWebsocket\Exhaust\CredentialVersionResolver'];   // como en una app real
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+        $this->leases->claim(new Identity('acme', 'ana'), 'otro-dispositivo');   // esta sesión quedó reemplazada
+        for ($i = 0; $i < 100; $i++) {
+            $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(401);
+        }
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
+    }
+
+    public function testInvalidTicketRequestsOfALoggedInUserDoCountAgainstTheirBudget(): void
+    {
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+        for ($i = 0; $i < 60; $i++) {
+            $this->http('POST', '/websocket/ticket', [], ['tab' => 'x.y'])->assertStatus(422);
+        }
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'x.y'])->assertStatus(429);
+    }
+    public function testRpcAndRefreshAreLimitedPerVerifiedUserWithATemporaryProxyError(): void
+    {
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+        $version = Session::version() ?? 0;
+        $body = ['user' => 'acme.ana', 'method' => 'tenant.data', 'data' => [], 'client' => 'c1', 'meta' => ['ver' => $version, 'tab' => 'tab-12345']];
+        $this->rpc->register('tenant.data', static fn (RpcContext $c, array $d): array => ['ok' => true]);
+
+        for ($i = 0; $i < 120; $i++) {
+            $this->assertSame(['data' => ['ok' => true]], $this->http('POST', '/centrifugo/rpc', $this->secret(), $body)->json()['result']);
+        }
+        $limited = $this->http('POST', '/centrifugo/rpc', $this->secret(), $body);
+        $limited->assertStatus(200);
+        $this->assertSame(['code' => 429, 'message' => 'rate_limited', 'temporary' => true], $limited->json()['error']);
+
+        $other = ['user' => 'acme.beto'] + $body;
+        $this->assertArrayHasKey('result', $this->http('POST', '/centrifugo/rpc', $this->secret(), $other)->json(), 'otro usuario no queda limitado');
+        $refresh = $this->http('POST', '/centrifugo/refresh', $this->secret(), ['user' => 'acme.ana', 'meta' => ['ver' => $version]]);
+        $this->assertArrayHasKey('result', $refresh->json(), 'el refresh tiene su propio cupo');
+    }
+
+    public function testRequestsWithoutTheSharedSecretNeverSpendAUsersBudget(): void
+    {
+        for ($i = 0; $i < 200; $i++) {
+            $this->http('POST', '/centrifugo/rpc', [], ['user' => 'acme.ana', 'method' => 'x'])->assertStatus(403);
+        }
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+        $reply = $this->http('POST', '/centrifugo/rpc', $this->secret(), ['user' => 'acme.ana', 'method' => 'nada', 'meta' => ['ver' => Session::version() ?? 0]]);
+        $this->assertSame('method_not_found', $reply->json()['error']['message']);
+    }
+
+    public function testLimitsCanBeChangedOrSwitchedOffPerRoute(): void
+    {
+        $this->limits = ['ticket' => [2, 60], 'rpc' => null];
+        $this->loginAs('acme', 'ana', 'dispositivo-1');
+
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(200);
+        $this->http('POST', '/websocket/ticket', [], ['tab' => 'tab-12345'])->assertStatus(429);
+        $this->expectException(\InvalidArgumentException::class);
+        Routes::register(new Route(), [], ['connect' => [1, 1]]);
     }
 
     public function testCredentialVersionResolverReadsTheVersionOfTheUserInTheirTenant(): void

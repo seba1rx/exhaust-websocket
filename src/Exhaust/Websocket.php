@@ -16,7 +16,7 @@ final class Websocket
     private static ?Services $services = null;
 
     /**
-     * Registra los servicios y el alias de middleware `ws.proxy`. Se llama desde el bootstrap de la app.
+     * Registra los servicios y los alias de middleware `ws.proxy` y `ws.throttle`. Se llama desde el bootstrap de la app.
      *
      * @param Services $services Servicios armados.
      * @return void
@@ -25,6 +25,7 @@ final class Websocket
     {
         self::$services = $services;
         Pipeline::alias('ws.proxy', ProxySecret::class);
+        Pipeline::alias('ws.throttle', Throttle::class);
     }
 
     /**
