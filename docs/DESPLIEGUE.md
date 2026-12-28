@@ -97,10 +97,9 @@ de **usuario**:
 ## Reiniciar Centrifugo con usuarios conectados
 
 Al reiniciar caen **todas** las conexiones y cada cliente reconecta pasando por PHP (ticket y `/centrifugo/connect`).
-Medido con 1.000 clientes y `php -S` (`bin/restart-load.sh`): todos vuelven en ~40 s, la difusión posterior llega a
-todos y el HTTP de la app se vuelve lento (segundos) mientras dura la recuperación. Cambiar las esperas del cliente
-no ayudó; el límite es cuántas conexiones por segundo atiende PHP (~140 en la prueba). Recomendaciones:
-- con 5.000 clientes y `php -S` no se recuperó ninguno en 120 s y la app dejó de responder; no reinicie con ese
-  volumen sin haber medido su propio PHP;
-- reinicie fuera de horas de uso y dimensione php-fpm para N conexiones ≈ N/200 s;
-- no asuma estos números en producción: mídalos con `bin/restart-load.sh <clientes> graceful 2` en su servidor.
+Medido con `php -S` (16 workers) y `bin/restart-load.sh`: con 1.000 clientes todos vuelven en ~6 s y la app sigue
+respondiendo; con 5.000 **no se recuperó ninguno en 120 s** y la app dejó de responder. Recomendaciones:
+- no reinicie con miles de usuarios conectados sin haber medido su propio PHP;
+- reinicie fuera de horas de uso y dimensione php-fpm para el número de conexiones simultáneas;
+- mida en su servidor con `bin/restart-load.sh <clientes> graceful 2` (los clientes de la prueba comparten máquina con
+  el servidor, así que sobrestima la carga).
