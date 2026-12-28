@@ -145,7 +145,42 @@ Routes::register($routes, ['csrf', $credentials], ['ticket' => [30, 60], 'rpc' =
 - Las rutas propias de la app que publican o llaman a un tab (`/notify`, `/call` en la demo) llevan
   `ws.throttle:<n>,60,session` al final de su lista de middlewares.
 
-## 10. Reglas que no se deben romper
+## 10. Métricas y `/ready`
+
+```php
+// bootstrap.php, tras Websocket::use(...)
+Websocket::health();   // añade el check `websocket` al /ready de exhaust
+// consola: ->add(new MetricsCommand())
+```
+
+`php console websocket:metrics` imprime en formato Prometheus (para el colector de archivos de texto de
+`node_exporter`, p. ej. una tarea cada minuto que escriba el resultado en su directorio; así no hace falta publicar
+ninguna ruta con métricas):
+
+| Métrica | Qué dice |
+|---|---|
+| `exhaust_websocket_up` | 1 si Centrifugo responde, 0 si no |
+| `exhaust_websocket_clients` | conexiones abiertas (unos segundos de retraso: Centrifugo las publica por nodo cada pocos segundos) |
+| `exhaust_websocket_outbox_pending` / `_due` / `_retrying` | cola de publicación: en total, lista para enviar, ya intentada |
+| `exhaust_websocket_outbox_overdue_seconds` | cuánto espera el mensaje vencido más antiguo; **crece si `websocket:maintain` dejó de correr** |
+| `exhaust_websocket_tabs_known` / `_tabs_connected` | tabs en el registro / los que renovaron hace poco |
+| `exhaust_websocket_last_renewal_age_seconds` | segundos desde que cualquier tab renovó |
+
+Solo hay números agregados, sin etiquetas: ni tenants, ni usuarios, ni canales. Alertas útiles: `up == 0`,
+`outbox_overdue_seconds > 300`.
+
+- **`/ready` es informativo por defecto.** Con Centrifugo caído, o con la cola sin vaciarse, el check `websocket`
+  aparece como `skipped` con el motivo, pero `/ready` sigue en 200. Es a propósito (R4): la app debe seguir sirviendo
+  sin websocket, y un `/ready` que fallara sacaría al nodo del balanceador justo cuando el HTTP funciona. Si tu nodo no
+  sirve de nada sin websocket, usa `Websocket::health(strict: true)`.
+- Cada `/ready` hace una llamada a Centrifugo con un timeout propio y corto (0,5 s; `Websocket::health(timeout: ...)`),
+  menor que el de un sondeo típico: un Centrifugo congelado acepta la conexión y no responde, y de otro modo el sondeo
+  fallaría y sacaría el nodo. Si lo consulta un balanceador muy seguido, sube el intervalo.
+- Centrifugo trae sus propias métricas (conexiones, mensajes, duración de comandos): `websocket:config` activa
+  `prometheus` y se sirven en `/metrics` del **puerto interno** (loopback). El puerto público responde 404. No publiques
+  el interno; si hay que scrapearlo desde otra máquina, hazlo por un túnel o un proxy con autenticación.
+
+## 11. Reglas que no se deben romper
 
 - Nunca publiques el puerto 8444 (API de Centrifugo) ni quites el secreto de `/centrifugo/*`.
 - Deja el log de Centrifugo en `warn`: en `info` escribe tickets y el contenido de los RPC.
