@@ -92,7 +92,7 @@ de **usuario**:
 - como unidad de **sistema** con `User=centrifugo` y con `ProtectHome` y `PrivateTmp` activos (en la prueba hubo que
   quitar esas dos para ver el binario de prueba);
 - en un VPS real, y con el cortafuegos o el proxy inverso delante;
-- el reinicio masivo con más de 1.000 clientes o con php-fpm (ver abajo).
+- el reinicio masivo con php-fpm; con 5.000 clientes y `php -S` la recuperación **colapsó** (ver abajo).
 
 ## Reiniciar Centrifugo con usuarios conectados
 
@@ -100,5 +100,7 @@ Al reiniciar caen **todas** las conexiones y cada cliente reconecta pasando por 
 Medido con 1.000 clientes y `php -S` (`bin/restart-load.sh`): todos vuelven en ~40 s, la difusión posterior llega a
 todos y el HTTP de la app se vuelve lento (segundos) mientras dura la recuperación. Cambiar las esperas del cliente
 no ayudó; el límite es cuántas conexiones por segundo atiende PHP (~140 en la prueba). Recomendaciones:
+- con 5.000 clientes y `php -S` no se recuperó ninguno en 120 s y la app dejó de responder; no reinicie con ese
+  volumen sin haber medido su propio PHP;
 - reinicie fuera de horas de uso y dimensione php-fpm para N conexiones ≈ N/200 s;
 - no asuma estos números en producción: mídalos con `bin/restart-load.sh <clientes> graceful 2` en su servidor.
