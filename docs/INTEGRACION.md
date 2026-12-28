@@ -56,6 +56,8 @@ php console websocket:config --secrets=/ruta/secrets.json --app-url=http://127.0
 
 ## 5. Mantenimiento periódico
 
+El despliegue de Centrifugo y el temporizador de `systemd` están en `docs/DESPLIEGUE.md`.
+
 Añade `MaintainCommand` y el planificador a la consola de la app y deja `schedule:run` en el cron cada minuto:
 
 ```php

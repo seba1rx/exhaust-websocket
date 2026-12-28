@@ -4,7 +4,7 @@
 
 PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MySQL/MariaDB for state · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0). The Exhaust integration lives in `src/Exhaust/`; the rest of `src/` does not depend on exhaust.
 
-Docs in the repo: `docs/INTEGRACION.md` (step by step, in Spanish), `README.md`, `demo/` (a complete exhaust app that follows the guide).
+Docs in the repo: `docs/INTEGRACION.md` (step by step, in Spanish), `docs/DESPLIEGUE.md` (systemd, in Spanish), `README.md`, `demo/` (a complete exhaust app that follows the guide).
 
 ---
 
@@ -125,6 +125,10 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 `Websocket::health(bool $strict = false, int $maxOverdueSeconds = 300)` adds a `websocket` check to exhaust's `/ready`. It is **informational by default**: with Centrifugo down or the outbox not draining it shows as `skipped` with a reason but `/ready` stays 200, because the app must keep serving without websocket (R4) and a failing `/ready` would pull the node out of a load balancer while HTTP works. `strict: true` makes it fail. Each `/ready` calls Centrifugo with its own short timeout (`timeout` argument, 0.5 s by default, below a typical probe's: a frozen Centrifugo accepts the connection and never answers). `php console websocket:metrics` (`MetricsCommand`) prints Prometheus text, for node_exporter's textfile collector; no route is exposed. Metrics: `exhaust_websocket_up`, `_clients` (a few seconds behind), `_outbox_pending|due|retrying|overdue_seconds` (overdue grows when `websocket:maintain` stops), `_tabs_known|connected`, `_last_renewal_age_seconds`. Only aggregate numbers: no labels, no tenants, users, channels or content. Centrifugo's own metrics are on its internal port (`/metrics`, `prometheus.enabled` is set by `websocket:config`); the public port answers 404. `Outbox::stats()`, `Server::info()` and `TabRegistry::count()` are the contract methods behind them.
 
+## Deployment (systemd)
+
+`deploy/systemd/` has `centrifugo.service` (own user, `Restart=always`, `StartLimitBurst=10` per minute so a broken config ends `failed`, `ExecStartPre=checkconfig`, `LimitNOFILE=65536`, sandboxing; secrets stay in the 0640 config file, never on the command line) and `exhaust-websocket-maintain.service` + `.timer` (a minutely oneshot, the alternative to `schedule:run` in cron: use one, not both). Logs go to the journal; keep Centrifugo at `warn`. `DeployUnitsTest` guards these properties and runs `systemd-analyze verify`. Tested under a real systemd as user units (restart after `kill -9`, no restart after `stop`, open-file limit, invalid config, timer); NOT tested as system units with `User=centrifugo`, `ProtectHome`/`PrivateTmp`, or on a real VPS. Restarting Centrifugo drops every connection and each client reconnects through PHP: that load is not measured yet.
+
 ## Errors the proxy returns to Centrifugo
 
 `403 ticket_reused` (temporary), `403 call_rejected`, `404 method_not_found`, `500 internal`. A failing store makes connect answer 500 (Centrifugo refuses the connection). Invalid or expired tickets, and tickets of a replaced credential, are refused.
@@ -135,4 +139,4 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 ## Not done yet
 
-The bridge to `engeen.js` commands (`html`, `toast`, `log` only), a real certificate, `systemd` units, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
+The bridge to `engeen.js` commands (`html`, `toast`, `log` only), a real certificate, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
