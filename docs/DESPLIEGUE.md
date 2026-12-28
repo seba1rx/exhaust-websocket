@@ -1,0 +1,96 @@
+# Desplegar Centrifugo con systemd
+
+Para un VPS Linux con `systemd`. Las unidades están en `deploy/systemd/`; hay una prueba (`DeployUnitsTest`) que impide
+que pierdan sus garantías al editarlas. Los pasos de la 1 a la 4 se hacen como root.
+
+## 1. Usuario y binario
+
+```bash
+useradd --system --no-create-home --shell /usr/sbin/nologin centrifugo
+bin/get-centrifugo.sh                                   # descarga y verifica el SHA-256 (6.10.5 o superior)
+install -m 0755 var/bin/centrifugo /usr/local/bin/centrifugo
+```
+
+El binario va en `/usr/local/bin`: la unidad oculta `/home` y `/tmp` al proceso (`ProtectHome`, `PrivateTmp`).
+
+## 2. Secretos y configuración
+
+```bash
+install -d -m 0750 -o root -g centrifugo /etc/exhaust-websocket
+# tres secretos distintos: la API de Centrifugo, el secreto del proxy y la clave de los tickets
+umask 077
+printf '{"api_key":"%s","proxy_secret":"%s","ticket_key":"%s"}\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" \
+    > /etc/exhaust-websocket/secrets.json
+php console websocket:config --secrets=/etc/exhaust-websocket/secrets.json --app-url=http://127.0.0.1:8090 \
+    --origins=https://app.example.com --out=/etc/exhaust-websocket/centrifugo.json
+chown root:centrifugo /etc/exhaust-websocket/centrifugo.json && chmod 0640 /etc/exhaust-websocket/centrifugo.json
+```
+
+- La app lee los mismos tres valores para `Services::create` (`api_key`, `proxy_secret`, `ticket_key`). `secrets.json` lo
+  lee solo quien ejecuta la app, no `centrifugo`; `centrifugo.json` lo lee el grupo `centrifugo` porque lleva dos de ellos.
+- `--app-url` es donde Centrifugo llama a PHP, y debe ser loopback. `--origins`, el origen exacto del navegador.
+- Sin `--cert` y `--key`, Centrifugo habla HTTP plano en el puerto público: ponle delante un proxy inverso con TLS. Con
+  ellos, la clave privada debe poder leerla el grupo `centrifugo`.
+- El puerto interno (8444: API, `/health`, `/metrics`) queda en `127.0.0.1`. **No lo publiques** en el cortafuegos.
+
+## 3. Instalar las unidades
+
+```bash
+cp deploy/systemd/centrifugo.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now centrifugo
+systemctl status centrifugo
+curl -s http://127.0.0.1:8444/health
+```
+
+Si cambiaste las rutas del paso 1 o 2, cámbialas también en `ExecStartPre` y `ExecStart`.
+
+### Qué hace la unidad
+
+| Garantía | Cómo |
+|---|---|
+| Se levanta solo si muere | `Restart=always`, `RestartSec=2`. `systemctl stop` no lo reinicia |
+| No se reinicia para siempre con una configuración rota | `ExecStartPre=… checkconfig` y `StartLimitBurst=10` por minuto: pasa a `failed` |
+| Descriptores de archivo | `LimitNOFILE=65536`; cada conexión usa uno (5.000 conexiones piden unos 10.000) |
+| Menos privilegios | usuario propio, sin capacidades, `NoNewPrivileges`, `ProtectSystem=strict`, sin escribir en disco, filtro de llamadas al sistema |
+| Registros | al journal: `journalctl -u centrifugo`. El nivel es `warn`; no lo subas a `info` (escribe tickets y datos de cada RPC) |
+
+`systemd-analyze security centrifugo.service` da una exposición de 1,3 («OK»).
+
+Para más de ~30.000 conexiones por nodo revisa también `fs.file-max`, `net.core.somaxconn` y los límites del proxy
+inverso que tengas delante: son independientes de la unidad.
+
+## 4. Mantenimiento periódico
+
+`websocket:maintain` debe correr cada minuto (entrega la cola de publicación y limpia lo vencido). Elige **una**:
+
+- `schedule:run` en cron cada minuto (ver `docs/INTEGRACION.md`), o
+- el temporizador, sin cron:
+
+```bash
+cp deploy/systemd/exhaust-websocket-maintain.{service,timer} /etc/systemd/system/
+# ajusta User, WorkingDirectory y la ruta de php en el .service
+systemctl daemon-reload
+systemctl enable --now exhaust-websocket-maintain.timer
+systemctl list-timers exhaust-websocket-maintain.timer
+journalctl -u exhaust-websocket-maintain -n 5      # sent=0 tabs_purged=0
+```
+
+Si deja de correr, `exhaust_websocket_outbox_overdue_seconds` crece (ver las métricas en `docs/INTEGRACION.md`).
+
+## Qué se verificó y qué no
+
+Verificado con Centrifugo real y `systemd` 257 en WSL2 (2026-12-27), usando la unidad completa y endurecida como unidad
+de **usuario**:
+- arranca con todo el endurecimiento y responde `/health`; `Max open files` es 65536;
+- tras `kill -9` systemd lo levanta en unos 2 s y vuelve a responder;
+- tras `systemctl stop` no se reinicia;
+- con una configuración inválida nunca llega a `active` y, tras 10 intentos en un minuto, queda en `failed`;
+- el temporizador dispara `websocket:maintain` en el minuto exacto, termina bien y deja su línea en el journal.
+
+**No verificado:**
+- como unidad de **sistema** con `User=centrifugo` y con `ProtectHome` y `PrivateTmp` activos (en la prueba hubo que
+  quitar esas dos para ver el binario de prueba);
+- en un VPS real, y con el cortafuegos o el proxy inverso delante;
+- el reinicio masivo: al reiniciar Centrifugo caen **todas** las conexiones y cada cliente reconecta pasando por PHP
+  (`/centrifugo/connect`), así que reiniciar en horas de uso es una carga que aún no se ha medido.
