@@ -44,8 +44,8 @@ final readonly class Services
      * @param string $proxySecret Secreto que Centrifugo envía a las rutas proxy.
      * @param TabRegistry|null $tabs Registro de tabs («visto por última vez»).
      * @param TabLiveness|null $liveness Estado de cada tab según el registro.
-     * @param TabReaper     * @param Housekeeping|null $housekeeping Tareas periódicas (outbox, llamadas vencidas, tabs viejos).
-|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
+     * @param TabReaper|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
+     * @param Housekeeping|null $housekeeping Tareas periódicas (outbox, llamadas vencidas, tabs viejos).
      */
     public function __construct(
         public TicketIssuer $tickets,
