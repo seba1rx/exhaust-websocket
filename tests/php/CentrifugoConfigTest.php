@@ -48,6 +48,16 @@ final class CentrifugoConfigTest extends TestCase
         }
     }
 
+    public function testPrometheusMetricsAreOnTheInternalPortOnly(): void
+    {
+        $c = CentrifugoConfig::build($this->options());
+
+        $this->assertSame(['enabled' => true], $c['prometheus']);
+        // sin `prometheus.external`, Centrifugo sirve /metrics solo en el puerto interno (loopback), no en el público
+        $this->assertArrayNotHasKey('external', $c['prometheus']);
+        $this->assertSame('127.0.0.1', $c['http_server']['internal_address']);
+    }
+
     public function testEveryProxyCallCarriesTheSharedSecretAndTheChannelsStayThree(): void
     {
         $c = CentrifugoConfig::build($this->options());

@@ -90,6 +90,8 @@ final class CentrifugoConfig
             'log' => ['level' => $level],
             'http_api' => ['key' => $options['api_key']],
             'health' => ['enabled' => true],
+            // `/metrics` se sirve solo en el puerto interno (loopback), junto a la API y `/health`
+            'prometheus' => ['enabled' => true],
             'client' => [
                 'allowed_origins' => array_values($options['origins']),
                 'ping_interval' => $options['ping_interval'] ?? '25s',
