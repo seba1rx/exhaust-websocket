@@ -1,0 +1,130 @@
+# ExhaustWebsocket
+
+> Websockets for exhaust/engeen apps (Composer package `seba1rx/exhaust-websocket`) on top of Centrifugo OSS >= 6.10.5. PHP keeps answering one request at a time: there is no permanent PHP process. Centrifugo holds the connections and asks PHP (an HTTP proxy) who may connect and which channels they get. The server pushes to the browser; the browser calls the server through RPC; the server can also call a browser tab and wait for its answer.
+
+PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MySQL/MariaDB for state · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0). The Exhaust integration lives in `src/Exhaust/`; the rest of `src/` does not depend on exhaust.
+
+Docs in the repo: `docs/INTEGRACION.md` (step by step, in Spanish), `README.md`, `demo/` (a complete exhaust app that follows the guide).
+
+---
+
+## Rules that must hold (security)
+
+- **The tenant comes from the authenticated session, never from the browser.** Channels are assigned by the server in the connect proxy: `tenant:<t>`, `user:<t.u>`, `tab:<t.u.tab>`. Build channel names only with `Channels::tenant()`, `user()`, `tab()`. The browser cannot subscribe or publish by itself.
+- **Never publish Centrifugo's internal port (8444 by default)** and never remove the shared secret from `/centrifugo/*` (middleware alias `ws.proxy`, header `X-Proxy-Secret`). Without it anyone could impersonate any user.
+- **Keep Centrifugo's log at `warn`**: at `info` it writes tickets and every RPC payload.
+- **Data from a channel or an RPC answer is untrusted**: validate and escape it. `html` and `toast` commands in engeen.js interpret HTML.
+- **An outage of Centrifugo must not break HTTP.** Publish after the transaction commits, through `Publisher` (a transactional outbox, at-least-once, with a timeout).
+- Use `localhost`, not `127.0.0.1`, in development: it is the allowed origin, and exhaust takes the cookie domain from `SERVER_NAME`.
+
+---
+
+## Setup (an exhaust app)
+
+```php
+// bootstrap.php: tenant from the session, then the services
+Tenant::resolveUsing(static fn (): ?string => $_SESSION['app_tenant'] ?? null);
+Websocket::use(Services::create([
+    'centrifugo_url' => 'http://127.0.0.1:8444', 'api_key' => $k, 'ticket_key' => $t, 'proxy_secret' => $p,
+    // optional: ticket_ttl (30), refresh_seconds (60), call_ttl (5), tab_grace_seconds (3600), table_prefix ('ws_')
+], $pdo, $rpcRegistry));   // $pdo: the app's connection, ERRMODE_EXCEPTION
+
+// config/routes.php
+$credentials = 'credentials:ExhaustWebsocket\Exhaust\CredentialVersionResolver';
+Routes::register($routes, ['csrf', $credentials]);   // POST /centrifugo/connect|refresh|rpc and POST /websocket/ticket
+// routes that read live state or are polled by the browser also take $credentials (401 for a replaced device)
+```
+
+Console (`bin/...`): `MaintainCommand` (`websocket:maintain`), `TableCommand` (`websocket:table`), `ConfigCommand` (`websocket:config`), `Websocket::schedule()` for the scheduler, and `schedule:run` in cron every minute.
+
+- `websocket:table [--path=] [--prefix=ws_]` writes a migration (`create_websocket_tables`) that creates/drops the five tables (`leases`, `calls`, `tabs`, `used_tickets`, `outbox`). The prefix must be `[a-z][a-z0-9_]{0,30}` and equal `table_prefix`.
+- `websocket:config --secrets=file.json --app-url=http://127.0.0.1:8090 --origins=https://app.example.com [--cert --key --out --port --internal-port --log-level]` writes `centrifugo.json` (mode 0600). `file.json` holds `api_key` and `proxy_secret` (>= 16 chars each). Origins are exact (`scheme://host[:port]`); `*` is refused. Without `--cert/--key` Centrifugo serves plain HTTP: put a TLS proxy in front. Check with `centrifugo checkconfig -c centrifugo.json`. `CentrifugoConfig::build(array)` is the pure function behind it.
+- `websocket:maintain` delivers the pending outbox (`Publisher::flush`) and purges expired calls, old tab records and used tickets. Without it, messages that failed to publish are never retried and the tables grow.
+
+---
+
+## Login, logout and the one-device rule
+
+One credential, one device: the latest login wins and the previous device is cut (Centrifugo disconnect code 4501, which the client does not retry; HTTP answers 401).
+
+```php
+// right after the app's own login succeeds (session has a user and a tenant):
+$replaced = Session::begin($deviceId);   // bool: another device was replaced. $deviceId comes from the browser (ExhaustWebsocket.deviceId())
+// on logout, before ending the app session:
+Session::end();                          // no-op for a session that was already replaced
+Session::identity();                     // ?Identity (tenant + user) from the session
+```
+
+`Identity` is `tenant.user` (`key()`, `Identity::tryFrom()`, `fromKey()`); both parts are validated, and the separator is unambiguous. `AccessService::login/logout/isCurrent` is the lower level; `LeaseStore::claim` is atomic across concurrent logins (tested with separate processes against MySQL).
+
+---
+
+## Publish to the browser
+
+```php
+$publisher = Websocket::services()->publisher;
+$publisher->publish(Channels::tenant($who->tenant), ['type' => 'notice', 'text' => $text]);   // enqueues only
+$publisher->flush();   // sends; a failure leaves the message queued (websocket:maintain retries) and does not throw
+```
+Every message gets a `_mid`; the client drops duplicates. Delivery is at least once. Publish after the DB transaction commits.
+
+## Browser calls the server (RPC)
+
+```php
+$rpc = (new RpcRegistry())->register('tenant.data', static fn (RpcContext $c, array $data): array => [...]);
+```
+The handler gets `RpcContext` (`who`, `tab`, `client`) from the verified connection; ignore any tenant or user in `$data`. An unknown method answers 404 `method_not_found`; an exception answers 500 `internal` and is logged without its message.
+
+## Server calls a browser tab
+
+```php
+$calls = Websocket::services()->callService;
+$id = $calls->start($who, $tab, 'tab.state', $params);   // ?string: null if that tab is not connected; ServerUnavailable if Centrifugo is down
+$answer = $calls->await($id, $who);                      // blocking (holds a PHP worker up to call_ttl s); ['result' => mixed] or null on timeout
+$answer = $calls->result($id, $who);                     // non-blocking: poll; null until the tab answers
+```
+The tab runs only methods listed in `options.methods` of the client (an allowlist, checked with `Object.hasOwn`); anything else answers `{error: 'unknown_method'}`. A call can be answered only by the connection it was sent to, and only the user who started it can read the result.
+
+---
+
+## Browser client
+
+```js
+const ws = new ExhaustWebsocket({
+  url: 'wss://host/connection/websocket', ticketUrl: '/websocket/ticket',
+  headers: () => ({ 'X-CSRF-Token': csrf }),
+  methods: { 'tab.state': () => ({ title: document.title }) },
+  recover: async () => { const r = await fetch('/notices'); if (!r.ok) throw Object.assign(new Error('x'), { status: r.status }); return r.json(); },
+});
+ws.addEventListener('publication', (e) => e.detail /* {channel, data} */);
+await ws.start();  // ws.stop() to leave; ExhaustWebsocket.deviceId() is stable per browser (localStorage)
+```
+- Events: `connected` (`reconnected`), `connecting`, `disconnected` (`code`), `unauthorized` (ticket refused with 401/419: definitive), `publication`, `recover`, `recovered` (`state`), `recover_failed`, `unavailable` (after 3 failed attempts) / `available`.
+- A fresh ticket (30 s, **single use**) is requested for every attempt. A replayed ticket is refused with `403 ticket_reused` (temporary: a legitimate client retries with a new one).
+- **Recovery:** after each reconnection (not the first) the client calls `options.recover`, holds non-`call` publications that arrive meanwhile and delivers them after `recovered`. Retries: `recoverRetries` (3), `recoverRetryMs` (500). 401/419 are definitive. The state endpoint belongs to the app and **must filter by the session's identity**; bound whatever it stores.
+- Tab ids are 8-64 letters, digits or `-`; a duplicated browser tab gets its own id.
+
+---
+
+## Tabs and `seba1rx/tabmanager`
+
+A tab registry records the last renewal of each tab, without calling Centrifugo. States (`TabLiveness`): Connected (renewed within 2 x refresh), Disconnected (within the grace period, 1 h by default: data kept), Expired, Unknown (never seen: left to tabmanager). `TabReaper::reap($who, $index)` only **marks** Expired tabs inactive (`TabManagerIndex` calls `markInactiveTab`); it never deletes (tabmanager's `cleanupInactiveTabs` does) and does nothing while no tab has renewed in 120 s (Centrifugo may be down). It must run inside a request of the user's session, because tabmanager keeps its data in that session: not in cron.
+
+```php
+Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($tabManager));
+```
+tabmanager remains the fallback when the websocket is unavailable; this package does not replace it.
+
+---
+
+## Errors the proxy returns to Centrifugo
+
+`403 ticket_reused` (temporary), `403 call_rejected`, `404 method_not_found`, `500 internal`. A failing store makes connect answer 500 (Centrifugo refuses the connection). Invalid or expired tickets, and tickets of a replaced credential, are refused.
+
+## Tests
+
+`vendor/bin/phpunit --display-warnings` (MySQL tests need `EXHAUST_WEBSOCKET_TEST_DB_DSN/_USER/_PASSWORD` and a database named `exhaust_websocket_test` or `engeen_test`; otherwise they are skipped = "not verified"). Browser tests: `npx playwright test` (prototype) and `npx playwright test -c playwright.demo.config.js` (the demo, needs `WS_DB_*`). JS client: `node --test tests/js/`.
+
+## Not done yet
+
+The bridge to `engeen.js` commands (`html`, `toast`, `log` only), throttle and CSRF for every route, a real certificate, `systemd` units, metrics, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.

@@ -14,7 +14,7 @@ Dos partes:
   tickets firmados, regla de un dispositivo, proxy de Centrifugo (connect, refresh, rpc), llamada con respuesta
   síncrona y asíncrona, cola de publicación con reintento y almacenes en MySQL/MariaDB. `src/Exhaust/` lo integra con
   exhaust (rutas, middleware del secreto, sesión, `Tenant::run`). Corre con `vendor/bin/phpunit`; todavía no hay una app
-  real en producción; los almacenes están verificados contra MySQL 9.4. Guía para las apps: `docs/INTEGRACION.md`.
+  real en producción; los almacenes están verificados contra MySQL 9.4. Guía para las apps: `docs/INTEGRACION.md`; resumen para modelos: `llms.txt`.
 
 | Capacidad | En el prototipo |
 |---|---|
