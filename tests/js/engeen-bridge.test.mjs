@@ -6,10 +6,10 @@ await import('../../assets/exhaust-websocket-engeen.js');
 const { bridgeEngeen } = globalThis.ExhaustWebsocket;
 
 /** Engeen y documento falsos: guardan lo que se les pide. */
-function setup(options = {}) {
+function setup({ toastThrows = false, ...options } = {}) {
     const calls = { toast: [], log: [], executeCommands: 0, closed: 0 };
     const Engeen = {
-        popToast: Object.fromEntries(['info', 'success', 'warning', 'error', 'question'].map((t) => [t, (args) => calls.toast.push([t, args])])),
+        popToast: Object.fromEntries(['info', 'success', 'warning', 'error', 'question'].map((t) => [t, (args) => { if (toastThrows) throw new Error('driver'); calls.toast.push([t, args]); }])),
         console: { debug: (...a) => calls.log.push(['debug', a]), info: (...a) => calls.log.push(['info', a]), warning: (...a) => calls.log.push(['warning', a]), error: (...a) => calls.log.push(['error', a]) },
         executeCommands: () => { calls.executeCommands++; },
         terminateDialog: () => { calls.closed++; },
@@ -84,6 +84,26 @@ test('accept filtra por canal y off desconecta el puente', () => {
     off();
     push({ type: 'engeen', commands: { toast: { info: { title: 'b' } } } }, 'user:acme.ana');
     assert.equal(calls.toast.length, 1);
+});
+
+test('un fallo del driver de toast no pierde los log siguientes', () => {
+    const { calls, rejected, push } = setup({ toastThrows: true });
+    push({ type: 'engeen', commands: { toast: { info: { title: 'a' } }, log: { info: { text: 'sigue' } } } });
+    assert.deepEqual(calls.log, [['info', ['sigue']]]);
+    assert.deepEqual(rejected, ['toast_driver_failed']);
+});
+
+test('un % del texto de log no altera la cadena de formato de la consola', () => {
+    const { calls, push } = setup();
+    push({ type: 'engeen', commands: { log: { info: { text: '50% %c listo' } } } });
+    assert.deepEqual(calls.log, [['info', ['50%% %%c listo']]]);
+});
+
+test('htmlTargets limita en qué elementos puede escribir html', () => {
+    const { els, rejected, push } = setup({ htmlTargets: ['otro'] });
+    push({ type: 'engeen', commands: { html: { estado: 'x' } } });
+    assert.equal(els.estado.textContent, '');
+    assert.deepEqual(rejected, ['html_target_or_content_invalid']);
 });
 
 test('un id de html como __proto__ no contamina nada', () => {

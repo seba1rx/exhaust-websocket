@@ -34,11 +34,12 @@
      * @param {object} options.Engeen El objeto `Engeen` de engeen.js (con su driver de diálogos registrado).
      * @param {boolean} [options.trustHtml=false] Deja pasar el HTML de `html` y de los títulos de toast sin escapar.
      * @param {(channel: string) => boolean} [options.accept] Filtra por canal; por defecto todos los de este cliente.
+     * @param {string[]|null} [options.htmlTargets] Ids de elemento donde `html` puede escribir; por defecto cualquiera.
      * @param {Document} [options.document] Documento donde se escribe `html` (por defecto el global).
      * @returns {() => void} Función que desconecta el puente.
      */
     function bridgeEngeen(ws, options) {
-        const { Engeen, trustHtml = false, accept = () => true } = options;
+        const { Engeen, trustHtml = false, accept = () => true, htmlTargets = null } = options;
         const doc = options.document ?? root.document;
         if (!Engeen) throw new Error('bridgeEngeen needs the Engeen object');
 
@@ -53,7 +54,7 @@
 
             for (const [id, content] of entries(data.commands.html)) {
                 const value = text(content);
-                const el = value === null || id.length > 200 ? null : doc.getElementById(id);
+                const el = value === null || id.length > 200 || (htmlTargets && !htmlTargets.includes(id)) ? null : doc.getElementById(id);
                 if (!el) { rejected('html_target_or_content_invalid'); continue; }
                 if (trustHtml) el.innerHTML = value; else el.textContent = value;
             }
@@ -61,13 +62,23 @@
                 const title = isObject(conf) ? text(conf.title) : null;
                 if (!TOAST_TYPES.includes(type) || title === null) { rejected('toast_invalid'); continue; }
                 const duration = Number.isFinite(conf.duration) ? Math.min(Math.max(conf.duration, 1000), 10000) : 3000;
-                Engeen.popToast[type]({ title: trustHtml ? title : escapeHtml(title), duration });
+                try {
+                    Engeen.popToast[type]({ title: trustHtml ? title : escapeHtml(title), duration });
+                } catch {
+                    rejected('toast_driver_failed');
+                }
             }
             for (const [type, conf] of entries(data.commands.log)) {
                 const line = isObject(conf) ? text(conf.text) : null;
                 if (!LOG_TYPES.includes(type) || line === null || typeof Engeen.console?.[type] !== 'function') { rejected('log_invalid'); continue; }
+                // engeen.js mete el texto en la cadena de formato de console.log: un `%c` del servidor la alteraría
+                const safe = line.replace(/%/g, '%%');
                 const details = text(conf.details);
-                details === null ? Engeen.console[type](line) : Engeen.console[type](line, details);
+                try {
+                    details === null ? Engeen.console[type](safe) : Engeen.console[type](safe, details);
+                } catch {
+                    rejected('log_driver_failed');
+                }
             }
         };
 
