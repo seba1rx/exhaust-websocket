@@ -12,6 +12,7 @@ use ExhaustWebsocket\Contracts\LeaseStore;
 use ExhaustWebsocket\Contracts\Server;
 use ExhaustWebsocket\Contracts\TicketIssuer;
 use ExhaustWebsocket\Maintenance\Housekeeping;
+use ExhaustWebsocket\Maintenance\Metrics;
 use ExhaustWebsocket\Outbox\Publisher;
 use ExhaustWebsocket\Pdo\PdoCallStore;
 use ExhaustWebsocket\Pdo\PdoLeaseStore;
@@ -46,6 +47,7 @@ final readonly class Services
      * @param TabLiveness|null $liveness Estado de cada tab según el registro.
      * @param TabReaper|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
      * @param Housekeeping|null $housekeeping Tareas periódicas (outbox, llamadas vencidas, tabs viejos).
+     * @param Metrics|null $metrics Métricas agregadas (formato Prometheus).
      */
     public function __construct(
         public TicketIssuer $tickets,
@@ -62,6 +64,7 @@ final readonly class Services
         public ?TabLiveness $liveness = null,
         public ?TabReaper $reaper = null,
         public ?Housekeeping $housekeeping = null,
+        public ?Metrics $metrics = null,
     ) {
     }
 
@@ -106,6 +109,7 @@ final readonly class Services
             new TabReaper($liveness, $tabs),
             // se conserva el doble de la gracia: un tab podado ya no puede marcarse como vencido
             new Housekeeping($publisher, $calls, $tabs, 2 * $grace, usedTickets: $usedTickets),
+            new Metrics($publisher, $server, $tabs, $liveness->connectedWithin()),
         );
     }
 }
