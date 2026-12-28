@@ -38,7 +38,23 @@ php console migrate
 
 El prefijo debe coincidir con `table_prefix`. Registra el comando en `Kernel::add(new TableCommand())`.
 
-## 4. Mantenimiento periódico
+## 4. Configuración de Centrifugo
+
+```bash
+php console websocket:config --secrets=/ruta/secrets.json --app-url=http://127.0.0.1:8090 \
+    --origins=https://app.example.com --cert=/ruta/cert.pem --key=/ruta/key.pem --out=/ruta/centrifugo.json
+```
+
+- `secrets.json` lleva `api_key` y `proxy_secret` (mínimo 16 caracteres). Los secretos no se pasan por la línea de
+  comandos. El archivo generado los contiene: se crea con permisos 0600.
+- `--origins` es una lista de orígenes exactos (`https://host[:puerto]`, separados por coma). Se rechaza el comodín `*`.
+- Sin `--cert` y `--key`, Centrifugo habla HTTP plano: ponle delante un proxy inverso con TLS.
+- La API de administración queda en el puerto interno, solo en loopback (`--internal-port`, 8444 por defecto): no la
+  publiques. El log queda en `warn`; `info` escribe tickets y datos de cada RPC.
+- Define los canales `tenant`, `user` (con presencia) y `tab`, y envía el secreto en cada llamada de proxy.
+  Comprueba el resultado con `centrifugo checkconfig -c centrifugo.json`.
+
+## 5. Mantenimiento periódico
 
 Añade `MaintainCommand` y el planificador a la consola de la app y deja `schedule:run` en el cron cada minuto:
 
@@ -46,6 +62,7 @@ Añade `MaintainCommand` y el planificador a la consola de la app y deja `schedu
 $kernel = (new Kernel('app'))
     ->add(new MaintainCommand())
     ->add(new TableCommand())
+    ->add(new ConfigCommand())
     ->add(new ScheduleRunCommand())
     ->schedule(Websocket::schedule(...));   // websocket:maintain cada minuto, sin solaparse
 ```
@@ -53,7 +70,7 @@ $kernel = (new Kernel('app'))
 `websocket:maintain` entrega lo pendiente del outbox y borra llamadas vencidas, tabs viejos y tickets usados. Sin él,
 los avisos que no pudieron publicarse no se reintentan y las tablas crecen.
 
-## 5. Cliente
+## 6. Cliente
 
 Carga `assets/exhaust-websocket.js` (requiere `centrifuge-js` 5.8.0):
 
@@ -63,7 +80,7 @@ const ws = new ExhaustWebsocket({
     ticketUrl: '/websocket/ticket',
     headers: () => ({ 'X-CSRF-Token': csrf }),
     methods: { 'tab.state': () => ({ title: document.title }) },  // lo único que el servidor puede llamar
-    recover,                                                      // ver sección 6
+    recover,                                                      // ver sección 7
 });
 ```
 
@@ -74,7 +91,7 @@ Cada ticket sirve una sola vez.
 Todo dato de un canal o de una respuesta RPC es no confiable: valídalo y escápalo. Si lo pones en el DOM, usa
 `textContent`, no HTML.
 
-## 6. Recuperar estado tras una reconexión
+## 7. Recuperar estado tras una reconexión
 
 Mientras un tab estuvo desconectado pudo perder avisos. Con `options.recover` el cliente llama a tu función tras cada
 **re**conexión (no en la primera), retiene los avisos que lleguen mientras tanto y los entrega después de `recovered`.
@@ -88,7 +105,7 @@ Mientras un tab estuvo desconectado pudo perder avisos. Con `options.recover` el
   (`notices`).
 - Acota lo que guardas: la demo poda a los últimos 100 avisos por tenant, o la tabla crece sin límite.
 
-## 7. Tabs vencidos y `tabmanager`
+## 8. Tabs vencidos y `tabmanager`
 
 El registro de tabs del package clasifica cada tab: *Connected*, *Disconnected* (dentro del plazo de gracia),
 *Expired* o *Unknown* (nunca visto: se deja a `tabmanager`). `TabReaper` solo **marca como inactivos** los tabs
@@ -104,7 +121,7 @@ Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($ta
 
 `tabmanager` sigue siendo el respaldo cuando el websocket no está disponible. Es una dependencia sugerida.
 
-## 8. Reglas que no se deben romper
+## 9. Reglas que no se deben romper
 
 - Nunca publiques el puerto 8444 (API de Centrifugo) ni quites el secreto de `/centrifugo/*`.
 - Deja el log de Centrifugo en `warn`: en `info` escribe tickets y el contenido de los RPC.
