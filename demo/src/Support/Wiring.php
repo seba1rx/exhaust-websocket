@@ -12,7 +12,7 @@ use ExhaustWebsocket\Proxy\RpcRegistry;
 final class Wiring
 {
     /** Usuarios de demostración: tenant => usuario => contraseña. */
-    public const USERS = ['acme' => ['ana' => 'demo', 'beto' => 'demo'], 'globex' => ['carla' => 'demo']];
+    public const USERS = ['acme' => ['ana' => 'demo', 'beto' => 'demo'], 'globex' => ['carla' => 'demo', 'dora' => 'demo']];
 
     /** Dato propio de cada tenant, para comprobar que nunca se cruza. */
     private const TENANT_DATA = ['acme' => 'ventas de ACME: 100', 'globex' => 'ventas de GLOBEX: 999'];

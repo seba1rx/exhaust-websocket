@@ -308,6 +308,48 @@ test.describe('id de usuario', () => {
     });
 });
 
+test.describe('límite de frecuencia', () => {
+    test('el login se bloquea tras cinco contraseñas erróneas de la misma cuenta, sin afectar a otras', async ({ request }) => {
+        test.skip(!DEMO, 'límites: solo el package');
+        const name = `intruso${Math.random().toString(36).slice(2, 8)}`;
+        const bad = () => request.post('/login', { data: { tenant: 'acme', name, password: 'mala', device: 'dispositivo-1' } });
+        for (let i = 0; i < 5; i++) expect((await bad()).status()).toBe(401);
+        const blocked = await bad();
+        expect(blocked.status()).toBe(429);
+        expect(blocked.headers()['retry-after']).toMatch(/^\d+$/);
+        // otra cuenta desde la misma IP sigue entrando, y los fallos de una cuenta no cuentan a un acierto de otra
+        const other = await request.post('/login', { data: { tenant: 'acme', name: 'beto', password: 'demo', device: 'dispositivo-1' } });
+        expect(other.status()).toBe(200);
+    });
+
+    test('los tickets se limitan por usuario: quien se pasa recibe 429 y otro usuario sigue entrando', async ({ playwright, baseURL }) => {
+        test.skip(!DEMO, 'límites: solo el package');
+        const login = async (tenant, name) => {
+            const ctx = await playwright.request.newContext({ baseURL });
+            const res = await ctx.post('/login', { data: { tenant, name, password: 'demo', device: `lim-${name}` } });
+            expect(res.status()).toBe(200);
+            const csrf = (await res.json()).csrf;
+            return { ctx, ticket: () => ctx.post('/websocket/ticket', { data: { tab: 'tab-limite' }, headers: { 'X-CSRF-Token': csrf } }) };
+        };
+        // `dora` solo se usa aquí: así agotar su cupo no afecta a las demás pruebas
+        const dora = await login('globex', 'dora');
+        let limited = null;
+        // si se repite dentro del minuto, el cupo ya puede venir gastado: lo único exigido es que se llegue al 429
+        for (let i = 0; i < 80 && !limited; i++) {
+            const res = await dora.ticket();
+            if (res.status() === 429) limited = res;
+            else expect(res.status()).toBe(200);
+        }
+        expect(limited, 'a los 80 tickets debía haber un 429').not.toBeNull();
+        expect(limited.headers()['retry-after']).toMatch(/^\d+$/);
+
+        const beto = await login('acme', 'beto');
+        expect((await beto.ticket()).status()).toBe(200);
+        await dora.ctx.dispose();
+        await beto.ctx.dispose();
+    });
+});
+
 test.describe('tabs', () => {
     test('el registro del websocket sigue a un tab: conectado, desconectado dentro de la gracia y vencido', async ({ browser }) => {
         test.skip(!DEMO, 'registro de tabs: solo el package');
