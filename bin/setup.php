@@ -36,50 +36,19 @@ if (!is_file($var . '/tls/cert.pem')) {
 }
 
 $env = static fn (string $name, string $default): string => getenv($name) !== false ? (string) getenv($name) : $default;
-$app = 'http://127.0.0.1:' . $env('APP_PORT', '8090');
+require $root . '/vendor/autoload.php';
 
-// Solo Centrifugo conoce este encabezado: sin él las rutas proxy responden 403.
-$proxy = static fn (string $path): array => [
-    'endpoint' => $app . $path,
-    'timeout' => '5s',
-    'include_connection_meta' => true,
-    'http' => ['static_headers' => ['X-Proxy-Secret' => $secrets['proxy_secret']]],
-];
-
-$config = [
-    'http_server' => [
-        // público: solo el websocket. La API y health quedan en el puerto interno, en loopback.
-        'port' => (int) $env('WS_PORT', '8443'),
-        'internal_address' => '127.0.0.1',
-        'internal_port' => $env('WS_INTERNAL_PORT', '8444'),
-        'tls' => ['enabled' => true, 'cert_pem' => $var . '/tls/cert.pem', 'key_pem' => $var . '/tls/key.pem'],
-        'tls_external' => true,
-    ],
-    // en nivel info Centrifugo escribe los tickets y los datos de cada RPC
-    'log' => ['level' => $env('WS_LOG_LEVEL', 'warn')],
-    'http_api' => ['key' => $secrets['api_key']],
-    'health' => ['enabled' => true],
-    'client' => [
-        'allowed_origins' => ['http://localhost:' . $env('APP_PORT', '8090')],
-        'ping_interval' => $env('WS_PING_INTERVAL', '25s'),
-        'pong_timeout' => $env('WS_PONG_TIMEOUT', '8s'),
-        'proxy' => [
-            'connect' => ['enabled' => true] + $proxy('/centrifugo/connect'),
-            'refresh' => ['enabled' => true] + $proxy('/centrifugo/refresh'),
-        ],
-    ],
-    // El navegador no puede suscribirse ni publicar por su cuenta (valores por defecto):
-    // las suscripciones las decide PHP en la respuesta de conexión.
-    'channel' => ['namespaces' => [
-        ['name' => 'tenant'],
-        ['name' => 'user', 'presence' => true],
-        ['name' => 'tab'],
-    ]],
-    'rpc' => [
-        'proxy' => $proxy('/centrifugo/rpc'),
-        'without_namespace' => ['proxy_enabled' => true],
-    ],
-];
-
+$config = ExhaustWebsocket\Server\CentrifugoConfig::build([
+    'app_url' => 'http://127.0.0.1:' . $env('APP_PORT', '8090'),
+    'origins' => ['http://localhost:' . $env('APP_PORT', '8090')],
+    'api_key' => $secrets['api_key'],
+    'proxy_secret' => $secrets['proxy_secret'],
+    'port' => (int) $env('WS_PORT', '8443'),
+    'internal_port' => (int) $env('WS_INTERNAL_PORT', '8444'),
+    'tls' => ['cert' => $var . '/tls/cert.pem', 'key' => $var . '/tls/key.pem'],
+    'log_level' => $env('WS_LOG_LEVEL', 'warn'),
+    'ping_interval' => $env('WS_PING_INTERVAL', '25s'),
+    'pong_timeout' => $env('WS_PONG_TIMEOUT', '8s'),
+]);
 file_put_contents($var . '/centrifugo.json', json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 chmod($var . '/centrifugo.json', 0600);
