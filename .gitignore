@@ -3,3 +3,4 @@ node_modules/
 vendor/
 test-results/
 .phpunit.result.cache
+storage/
