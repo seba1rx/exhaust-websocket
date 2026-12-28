@@ -25,6 +25,7 @@ date_default_timezone_set('UTC');
 \Exhaust\Tenancy\Tenant::resolveUsing(static fn (): ?string => $_SESSION['demo_tenant'] ?? null);
 
 \ExhaustWebsocket\Exhaust\Websocket::use(\Demo\Support\Wiring::services());
+\ExhaustWebsocket\Exhaust\Websocket::health();   // informativo: sin Centrifugo /ready sigue en 200
 \Exhaust\Http\Pipeline::alias('auth', \Demo\Support\RequireAuth::class);
 
 if (PHP_SAPI !== 'cli') {

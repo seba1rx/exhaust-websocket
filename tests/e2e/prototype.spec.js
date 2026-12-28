@@ -245,6 +245,20 @@ test.describe('Centrifugo caído (R4)', () => {
         centrifugo('CONT');
     });
 
+    test('con Centrifugo congelado /ready sigue en 200 y las métricas lo informan', async ({ request }) => {
+        test.skip(!DEMO, 'métricas: solo el package');
+        centrifugo('STOP');
+        const started = Date.now();
+        const ready = await request.get('/ready');
+        // un sondeo de balanceador suele rendirse al segundo: con Centrifugo congelado /ready debe contestar antes
+        expect(Date.now() - started).toBeLessThan(1500);
+        expect(ready.status()).toBe(200);
+        const check = (await ready.json()).checks.websocket;
+        expect([check.ok, check.skipped, check.message]).toEqual([true, true, 'websocket server unreachable']);
+        expect(execFileSync('php', ['demo/bin/console.php', 'websocket:metrics']).toString()).toContain('exhaust_websocket_up 0');
+        centrifugo('CONT');
+    });
+
     test('las operaciones que necesitan a Centrifugo responden 503 controlado, no un error', async ({ browser }) => {
         const ana = await open(await device(browser), 'acme.ana');
 
@@ -347,6 +361,41 @@ test.describe('límite de frecuencia', () => {
         expect((await beto.ticket()).status()).toBe(200);
         await dora.ctx.dispose();
         await beto.ctx.dispose();
+    });
+});
+
+test.describe('métricas', () => {
+    const consoleOut = (...args) => execFileSync('php', ['demo/bin/console.php', ...args]).toString();
+    const metric = (text, name) => Number(new RegExp(`^${name} (\\d+)$`, 'm').exec(text)?.[1] ?? NaN);
+
+    test('las métricas ven las conexiones y los tabs reales, y no llevan datos de nadie', async ({ browser, request }) => {
+        test.skip(!DEMO, 'métricas: solo el package');
+        const before = consoleOut('websocket:metrics');
+        expect(metric(before, 'exhaust_websocket_up')).toBe(1);
+
+        await open(await device(browser), 'acme.ana');
+        await open(await device(browser), 'globex.carla');
+        // Centrifugo publica el recuento de cada nodo cada pocos segundos
+        await expect.poll(() => metric(consoleOut('websocket:metrics'), 'exhaust_websocket_clients') - metric(before, 'exhaust_websocket_clients'), { timeout: 12_000 }).toBe(2);
+        const text = consoleOut('websocket:metrics');
+        expect(metric(text, 'exhaust_websocket_tabs_connected')).toBe(2);
+        expect(metric(text, 'exhaust_websocket_outbox_pending')).toBe(0);
+        for (const leak of ['acme', 'globex', 'ana', 'carla']) expect(text).not.toContain(leak);
+
+        // /ready de exhaust incluye al websocket
+        const ready = await request.get('/ready');
+        expect(ready.status()).toBe(200);
+        expect((await ready.json()).checks.websocket.ok).toBe(true);
+    });
+
+    test('/metrics de Centrifugo existe solo en el puerto interno', async ({ request }) => {
+        test.skip(!DEMO, 'métricas: solo el package');
+        const internal = await request.get(`http://127.0.0.1:${process.env.WS_INTERNAL_PORT}/metrics`);
+        expect(internal.status()).toBe(200);
+        expect(await internal.text()).toContain('centrifugo_');
+        // el puerto público (wss, certificado autofirmado) no sirve métricas
+        const pub = await request.get(`https://localhost:${process.env.WS_PORT}/metrics`, { ignoreHTTPSErrors: true });
+        expect(pub.status()).toBe(404);
     });
 });
 

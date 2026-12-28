@@ -13,6 +13,7 @@ $kernel = (new Exhaust\Console\Kernel('demo'))
     ->add(new ExhaustWebsocket\Exhaust\MaintainCommand())
     ->add(new ExhaustWebsocket\Exhaust\TableCommand())
     ->add(new ExhaustWebsocket\Exhaust\ConfigCommand())
+    ->add(new ExhaustWebsocket\Exhaust\MetricsCommand())
     ->add(new Exhaust\Console\Commands\ScheduleRunCommand())
     ->schedule(ExhaustWebsocket\Exhaust\Websocket::schedule(...));
 exit($kernel->run($argv));
