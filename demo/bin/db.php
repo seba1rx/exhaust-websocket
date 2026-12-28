@@ -25,7 +25,7 @@ switch ($argv[1] ?? '') {
         $pdo->exec('CREATE TABLE IF NOT EXISTS demo_notices (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant VARCHAR(64) NOT NULL, text VARCHAR(500) NOT NULL, KEY by_tenant (tenant, id)) ENGINE=InnoDB');
         break;
     case 'reset':
-        foreach (['leases', 'calls', 'outbox', 'tabs'] as $table) {
+        foreach (['leases', 'calls', 'outbox', 'tabs', 'used_tickets'] as $table) {
             $pdo->exec("TRUNCATE TABLE ws_{$table}");
         }
         $pdo->exec('TRUNCATE TABLE demo_notices');

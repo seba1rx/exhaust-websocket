@@ -14,6 +14,23 @@ final class Wiring
     /** Usuarios de demostración: tenant => usuario => contraseña. */
     public const USERS = ['acme' => ['ana' => 'demo', 'beto' => 'demo'], 'globex' => ['carla' => 'demo', 'dora' => 'demo']];
 
+    /**
+     * Contraseña de un usuario de la demo, o null si no existe. Con `WS_DEMO_LOAD_USERS=<n>` existen además `load.u0` a
+     * `load.u<n-1>`: solo para las pruebas de carga (cada cliente necesita su propia sesión). No es para producción.
+     *
+     * @param string $tenant Tenant.
+     * @param string $user Usuario.
+     * @return string|null
+     */
+    public static function password(string $tenant, string $user): ?string
+    {
+        $extra = (int) getenv('WS_DEMO_LOAD_USERS');
+        if ($extra > 0 && $tenant === 'load' && preg_match('/^u(\d{1,6})$/', $user, $m) === 1 && (int) $m[1] < $extra) {
+            return 'demo';
+        }
+        return self::USERS[$tenant][$user] ?? null;
+    }
+
     /** Dato propio de cada tenant, para comprobar que nunca se cruza. */
     private const TENANT_DATA = ['acme' => 'ventas de ACME: 100', 'globex' => 'ventas de GLOBEX: 999'];
 

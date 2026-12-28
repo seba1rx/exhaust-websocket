@@ -22,6 +22,7 @@ $routes->post('/call-async', [Realtime::class, 'callAsync'])->api()->name('call.
 $routes->get('/call-async/{id}', [Realtime::class, 'callResult'])->api()->name('call.result')->middleware([$credentials, 'auth'])->noStore();
 
 // /centrifugo/connect|refresh|rpc y /websocket/ticket
-Routes::register($routes, ['csrf', $credentials]);
+// WS_TICKET_LIMIT: solo para pruebas de carga (por defecto, el del package)
+Routes::register($routes, ['csrf', $credentials], getenv('WS_TICKET_LIMIT') ? ['ticket' => [(int) getenv('WS_TICKET_LIMIT'), 60]] : []);
 
 return $routes->all();

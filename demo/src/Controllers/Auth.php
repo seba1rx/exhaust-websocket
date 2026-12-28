@@ -50,7 +50,7 @@ final class Auth
                 throw new TooManyRequestsHttpException($store->ttl($key) ?? self::FAIL_WINDOW, 'Too Many Requests');
             }
         }
-        $expected = Wiring::USERS[$who->tenant][$who->user] ?? null;
+        $expected = Wiring::password($who->tenant, $who->user);
         if ($expected === null || !is_string($body['password'] ?? null) || !hash_equals($expected, $body['password'])) {
             $store->increment($account, 1, self::FAIL_WINDOW);
             $store->increment($any, 1, self::FAIL_WINDOW);
