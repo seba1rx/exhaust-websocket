@@ -13,7 +13,9 @@ use ExhaustWebsocket\Identity;
 use ExhaustWebsocket\Support\Clock;
 use ExhaustWebsocket\Support\SystemClock;
 use ExhaustWebsocket\Tabs\TabRegistry;
+use ExhaustWebsocket\Ticket\Claims;
 use ExhaustWebsocket\Ticket\HmacTicketIssuer;
+use ExhaustWebsocket\Ticket\InMemoryUsedTickets;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -40,7 +42,8 @@ final class ProxyHandler
      * @param Clock $clock Fuente de la hora.
      * @param LoggerInterface $logger Registro; nunca recibe tickets ni datos de RPC.
      * @param TabRegistry|null $tabs Registro de tabs: connect y refresh anotan que el tab está vivo.
-     * @param UsedTickets|null $usedTickets Tickets ya usados: un ticket vale para una sola conexión.
+     * @param UsedTickets $usedTickets Tickets ya usados: un ticket vale para una sola conexión. El valor por defecto vive
+     *        en la memoria del proceso (no protege entre peticiones): en producción pasar `PdoUsedTickets`, como hace `Services`.
      */
     public function __construct(
         private readonly TicketIssuer $tickets,
@@ -52,7 +55,7 @@ final class ProxyHandler
         private readonly Clock $clock = new SystemClock(),
         private readonly LoggerInterface $logger = new NullLogger(),
         private readonly ?TabRegistry $tabs = null,
-        private readonly ?UsedTickets $usedTickets = null,
+        private readonly UsedTickets $usedTickets = new InMemoryUsedTickets(),
     ) {
         $this->tenantRunner = $tenantRunner !== null
             ? \Closure::fromCallable($tenantRunner)
@@ -100,12 +103,25 @@ final class ProxyHandler
         $data = $body['data'] ?? null;
         $ticket = is_array($data) && is_string($data['ticket'] ?? null) ? $data['ticket'] : '';
         $claims = $this->tickets->verify($ticket);
-        if ($claims === null || $claims->version !== $this->leases->version($claims->who)) {
+        if ($claims === null) {
+            return $this->gone();
+        }
+        // el tenant sale del ticket firmado: todo lo que toca el almacén ya corre con él fijado
+        return ($this->tenantRunner)($claims->who->tenant, fn (): array => $this->admit($claims));
+    }
+
+    /**
+     * @param Claims $claims Ticket ya verificado (firma y vencimiento).
+     * @return array<string, mixed>
+     */
+    private function admit(Claims $claims): array
+    {
+        if ($claims->version !== $this->leases->version($claims->who)) {
             return $this->gone();
         }
         // un ticket vale una vez: repetirlo (replay) no abre otra conexión. El error es temporal para que un cliente
         // legítimo reintente con un ticket nuevo en vez de darse por vencido
-        if ($this->usedTickets !== null && !$this->usedTickets->consume($claims->id, $claims->expiresAt)) {
+        if (!$this->usedTickets->consume($claims->id, $claims->expiresAt)) {
             return $this->error(403, 'ticket_reused', true);
         }
         $this->record($claims->who, $claims->tab, $claims->device);
@@ -129,7 +145,18 @@ final class ProxyHandler
      */
     private function refresh(array $body): array
     {
-        $who = $this->identityOf($body);
+        $who = $this->userOf($body);
+        return $who === null ? ['result' => ['expired' => true]] : ($this->tenantRunner)($who->tenant, fn (): array => $this->renew($who, $body));
+    }
+
+    /**
+     * @param Identity $who Usuario del cuerpo, con el tenant ya fijado.
+     * @param array<string, mixed> $body Cuerpo de refresh.
+     * @return array<string, mixed>
+     */
+    private function renew(Identity $who, array $body): array
+    {
+        $who = $this->current($who, $body);
         if ($who === null) {
             return ['result' => ['expired' => true]];
         }
@@ -147,8 +174,18 @@ final class ProxyHandler
      */
     private function rpc(array $body): array
     {
-        $who = $this->identityOf($body);
-        if ($who === null) {
+        $who = $this->userOf($body);
+        return $who === null ? $this->gone() : ($this->tenantRunner)($who->tenant, fn (): array => $this->operate($who, $body));
+    }
+
+    /**
+     * @param Identity $who Usuario del cuerpo, con el tenant ya fijado.
+     * @param array<string, mixed> $body Cuerpo de rpc.
+     * @return array<string, mixed>
+     */
+    private function operate(Identity $who, array $body): array
+    {
+        if ($this->current($who, $body) === null) {
             return $this->gone();
         }
         $client = is_string($body['client'] ?? null) ? $body['client'] : '';
@@ -165,8 +202,8 @@ final class ProxyHandler
             return $this->error(404, 'method_not_found');
         }
         try {
-            // el tenant sale de la identidad verificada; nada de lo que mande el navegador lo cambia
-            $result = ($this->tenantRunner)($who->tenant, static fn (): mixed => $handler(new RpcContext($who, $tab, $client), $data));
+            // el tenant ya está fijado desde la identidad verificada; nada de lo que mande el navegador lo cambia
+            $result = $handler(new RpcContext($who, $tab, $client), $data);
         } catch (\Throwable $e) {
             // sin datos de la llamada en el log ni en la respuesta
             $this->logger->error('RPC handler failed', ['method' => $method, 'exception' => $e::class]);
@@ -182,14 +219,21 @@ final class ProxyHandler
      * @param array<string, mixed> $body Cuerpo de refresh o rpc.
      * @return Identity|null
      */
-    private function identityOf(array $body): ?Identity
+    private function current(Identity $who, array $body): ?Identity
     {
-        $who = Identity::fromKey(is_string($body['user'] ?? null) ? $body['user'] : '');
         $version = $body['meta']['ver'] ?? null;
-        if ($who === null || !is_int($version) || $version !== $this->leases->version($who)) {
-            return null;
-        }
-        return $who;
+        return is_int($version) && $version === $this->leases->version($who) ? $who : null;
+    }
+
+    /**
+     * Usuario que Centrifugo dice haber autenticado (solo se acepta tras el secreto del proxy), sin tocar el almacén.
+     *
+     * @param array<string, mixed> $body Cuerpo de refresh o rpc.
+     * @return Identity|null
+     */
+    private function userOf(array $body): ?Identity
+    {
+        return Identity::fromKey(is_string($body['user'] ?? null) ? $body['user'] : '');
     }
 
     /** @return array<string, mixed> */

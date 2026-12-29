@@ -99,14 +99,14 @@ final class UsedTicketsTest extends TestCase
         $this->assertSame(0, $this->used->purge($this->clock->now() + 1000), 'nada se registró');
     }
 
-    public function testWithoutAStoreTheBehaviourIsUnchanged(): void
+    public function testWithoutAStoreTheDefaultStillBlocksReplayInTheProcess(): void
     {
         $proxy = new ProxyHandler($this->tickets, $this->leases, new InMemoryCallStore(), new RpcRegistry(), 60, null, $this->clock);
         $lease = $this->leases->claim($this->ana, 'dev-12345');
         $ticket = $this->tickets->issue($this->ana, 'tab-12345', 'dev-12345', $lease->version);
         $body = ['data' => ['ticket' => $ticket]];
         $this->assertArrayHasKey('result', $proxy->handle('connect', $body) ?? []);
-        $this->assertArrayHasKey('result', $proxy->handle('connect', $body) ?? []);
+        $this->assertSame(403, $proxy->handle('connect', $body)['error']['code'] ?? null);
     }
 
     public function testConsumeIsOnceAndPurgeForgetsOnlyTheExpired(): void

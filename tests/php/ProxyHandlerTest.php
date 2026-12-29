@@ -165,6 +165,23 @@ final class ProxyHandlerTest extends TestCase
         $this->assertSame(403, $reply['error']['code']);
     }
 
+    public function testEveryActionRunsWithTheTenantOfTheVerifiedIdentity(): void
+    {
+        $lease = $this->leases->claim($this->ana, 'dev-12345');
+        $connect = $this->connect($this->ana, $lease->version);
+        $meta = $connect['result']['meta'];
+        $this->rpc->register('noop', static fn (): array => []);
+        $this->tenantsRun = [];
+
+        $this->proxy->handle('refresh', ['user' => 'acme.ana', 'meta' => $meta]);
+        $this->proxy->handle('rpc', ['user' => 'acme.ana', 'client' => 'c', 'method' => 'call.reply', 'meta' => $meta, 'data' => ['id' => 'x']]);
+        $this->proxy->handle('rpc', ['user' => 'acme.ana', 'client' => 'c', 'method' => 'noop', 'meta' => $meta, 'data' => []]);
+        // sin identidad válida no se entra a ningún tenant
+        $this->proxy->handle('refresh', ['user' => 'sin-formato', 'meta' => $meta]);
+        $this->proxy->handle('connect', ['data' => ['ticket' => 'x.y']]);
+
+        $this->assertSame(['acme', 'acme', 'acme'], $this->tenantsRun);
+    }
     public function testConnectAndRefreshRecordTheTabAsSeen(): void
     {
         $registry = new \ExhaustWebsocket\Tabs\InMemoryTabRegistry();
