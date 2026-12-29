@@ -23,6 +23,7 @@ final class CentrifugoConfig
      *   internal_port?: int,
      *   tls?: array{cert: string, key: string}|null,
      *   log_level?: string,
+     *   allow_verbose_log?: bool,
      *   ping_interval?: string,
      *   pong_timeout?: string,
      *   proxy_timeout?: string
@@ -54,6 +55,10 @@ final class CentrifugoConfig
         $level = $options['log_level'] ?? 'warn';
         if (!in_array($level, self::LOG_LEVELS, true)) {
             throw new \InvalidArgumentException("Invalid log level '{$level}'");
+        }
+        // en info y debug Centrifugo escribe los tickets y los datos de las llamadas: solo con una orden explícita
+        if (in_array($level, ['debug', 'info'], true) && ($options['allow_verbose_log'] ?? false) !== true) {
+            throw new \InvalidArgumentException("Log level '{$level}' writes tickets and call data to the log: pass allow_verbose_log to use it on purpose");
         }
         $port = $options['port'] ?? 8443;
         $internal = $options['internal_port'] ?? 8444;

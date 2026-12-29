@@ -13,7 +13,7 @@ use ExhaustWebsocket\Server\CentrifugoConfig;
  */
 final class ConfigCommand extends Command
 {
-    public string $signature = 'websocket:config [--secrets=] [--app-url=] [--origins=] [--out=] [--port=] [--internal-port=] [--cert=] [--key=] [--log-level=]';
+    public string $signature = 'websocket:config [--secrets=] [--app-url=] [--origins=] [--out=] [--port=] [--internal-port=] [--cert=] [--key=] [--log-level=] [--allow-verbose-log=]';
     public string $description = 'Writes the Centrifugo configuration file';
     public array $help = [
         '--secrets' => 'JSON file with api_key and proxy_secret (required)',
@@ -24,7 +24,8 @@ final class ConfigCommand extends Command
         '--internal-port' => 'Internal API port, loopback only (defaults to 8444)',
         '--cert' => 'TLS certificate (PEM); without --cert and --key Centrifugo serves plain HTTP: put a TLS proxy in front',
         '--key' => 'TLS private key (PEM)',
-        '--log-level' => 'debug, info, warn, error or none (defaults to warn; info writes tickets to the log)',
+        '--log-level' => 'warn, error or none (defaults to warn); debug and info need --allow-verbose-log=yes',
+        '--allow-verbose-log' => 'yes: accept debug or info, which write tickets and call data to the log',
     ];
 
     /**
@@ -61,6 +62,7 @@ final class ConfigCommand extends Command
                 'internal_port' => (int) ($this->option('internal-port') ?: 8444),
                 'tls' => $cert === null ? null : ['cert' => (string) $cert, 'key' => (string) $key],
                 'log_level' => (string) ($this->option('log-level') ?: 'warn'),
+                'allow_verbose_log' => $this->option('allow-verbose-log') === 'yes',
             ]);
         } catch (\InvalidArgumentException $e) {
             $this->error($e->getMessage());

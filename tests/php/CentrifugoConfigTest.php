@@ -101,6 +101,9 @@ final class CentrifugoConfigTest extends TestCase
             'app_url con barra' => [['app_url' => 'http://127.0.0.1:8090/']],
             'app_url con ruta' => [['app_url' => 'http://127.0.0.1:8090/x']],
             'nivel de log raro' => [['log_level' => 'verbose']],
+            'info sin permiso explícito' => [['log_level' => 'info']],
+            'debug sin permiso explícito' => [['log_level' => 'debug']],
+            'info con un permiso que no es true' => [['log_level' => 'info', 'allow_verbose_log' => 'yes']],
             'puertos iguales' => [['port' => 9000, 'internal_port' => 9000]],
             'puerto fuera de rango' => [['port' => 70000]],
             'timeout del proxy sin unidad' => [['proxy_timeout' => '5']],
@@ -130,6 +133,17 @@ final class CentrifugoConfigTest extends TestCase
         $written = json_decode((string) file_get_contents($out), true);
         $this->assertSame(['https://a.example.com', 'https://b.example.com'], $written['client']['allowed_origins']);
         $this->assertSame(str_repeat('p', 24), $written['rpc']['proxy']['http']['static_headers']['X-Proxy-Secret']);
+    }
+
+    public function testVerboseLoggingNeedsAnExplicitPermissionInTheFunctionAndTheCommand(): void
+    {
+        $config = CentrifugoConfig::build(['log_level' => 'info', 'allow_verbose_log' => true] + $this->options());
+        $this->assertSame('info', $config['log']['level']);
+
+        $this->assertNotSame(0, $this->exec(['log-level' => 'info']));
+        $this->assertFileDoesNotExist($this->dir . '/centrifugo.json');
+        $this->assertSame(0, $this->exec(['log-level' => 'info', 'allow-verbose-log' => 'yes']));
+        $this->assertSame(0, $this->exec(['log-level' => 'error']));
     }
 
     public function testTheCommandFailsWithoutWritingOnBadInput(): void

@@ -16,7 +16,11 @@ Websocket::use(Services::create([
 ], $pdo, $rpc));
 ```
 
-`$pdo` debe ser la conexión de la app (`ERRMODE_EXCEPTION`): el outbox es transaccional. El tenant lo resuelve
+`$pdo` debe ser la conexión de la app (`ERRMODE_EXCEPTION`): el outbox es transaccional. Puede ser también una función
+`static fn (): \PDO => ...` que la entregue: se llama como mucho una vez y solo cuando algo toca la base, así un `connect` con
+un ticket falso (se rechaza por su firma) no abre ninguna conexión; con 1.000 intentos falsos por segundo, eso es lo que
+evita 1.000 conexiones a MySQL. `table_prefix` se valida (minúsculas, dígitos y `_`, empieza por letra, máx. 31): se
+interpola en el SQL. El tenant lo resuelve
 `Tenant::resolveUsing(...)` desde la sesión autenticada, nunca desde el navegador.
 
 ## 2. Rutas
@@ -224,7 +228,8 @@ Solo hay números agregados, sin etiquetas: ni tenants, ni usuarios, ni canales.
 ## 12. Reglas que no se deben romper
 
 - Nunca publiques el puerto 8444 (API de Centrifugo) ni quites el secreto de `/centrifugo/*`.
-- Deja el log de Centrifugo en `warn`: en `info` escribe tickets y el contenido de los RPC.
+- Deja el log de Centrifugo en `warn`: en `info` escribe tickets y el contenido de los RPC. `websocket:config` y
+  `CentrifugoConfig::build` rechazan `info` y `debug` salvo con `--allow-verbose-log=yes` / `allow_verbose_log: true`.
 - Publica **después** de confirmar la transacción (`Publisher` con outbox). Una caída de Centrifugo no debe romper HTTP.
 - Los canales los asigna el servidor (`tenant:`, `user:`, `tab:`); el navegador no elige canales ni tenant.
 - Usa `localhost`, no `127.0.0.1`, en desarrollo: es el origen permitido.

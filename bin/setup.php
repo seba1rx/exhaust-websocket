@@ -49,6 +49,7 @@ $config = ExhaustWebsocket\Server\CentrifugoConfig::build([
     'internal_port' => (int) $env('WS_INTERNAL_PORT', '8444'),
     'tls' => ['cert' => $var . '/tls/cert.pem', 'key' => $var . '/tls/key.pem'],
     'log_level' => $env('WS_LOG_LEVEL', 'warn'),
+    'allow_verbose_log' => $env('WS_ALLOW_VERBOSE_LOG', '') === 'yes',
     'ping_interval' => $env('WS_PING_INTERVAL', '25s'),
     'pong_timeout' => $env('WS_PONG_TIMEOUT', '8s'),
     'proxy_timeout' => $env('WS_PROXY_TIMEOUT', '5s'),
