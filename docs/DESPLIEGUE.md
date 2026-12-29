@@ -113,7 +113,7 @@ otra IP. Con 4.000 conexiones falsas, 50 a la vez:
 
 También se comprobó que `limit_conn` por sí solo deja abiertas exactamente 20 conexiones por IP (las otras 20 reciben 503) y
 que el límite no bloquea para siempre: 3 s después de un ataque la IP vuelve a conectar. Límites: todo ocurre en loopback con
-IPs de origen distintas (127.0.0.2 y 127.0.0.3); no se midió con tráfico de Internet, con IPv6 ni con php-fpm, y el
+IPs de origen distintas (127.0.0.2 y 127.0.0.3); no se midió con tráfico de Internet ni con IPv6, y el
 atacante no es distribuido (con muchas IPs el límite por IP no basta: use un cortafuegos o un servicio contra ataques).
 
 ### Usuarios detrás de una misma IP
@@ -139,6 +139,47 @@ reinicio):
   lo atiende; si el suyo es menor, baje `limit_req` pero suba `limit_conn`.
 - Un solo hilo de Node simula los usuarios (hasta 300); no se midieron más ni usuarios reales detrás de un NAT de operador.
 
+### php-fpm con `pm.max_children` acotado
+
+`FPM_BIN=/ruta/php-fpm8.4 FPM_CHILDREN=<n> bin/nginx-limits.sh` pone php-fpm 8.4.29 (`pm = static`, opcache activo) detrás de
+nginx; `FPM_WS_CHILDREN=<n>` añade un segundo pool solo para `/centrifugo/*`. La plantilla de nginx trae los dos modos
+(`deploy/nginx/app-proxy.snippet` y `app-fastcgi.snippet`).
+
+**Un ticket falso casi no cuesta.** El ataque de 3.000 conexiones falsas (con y sin límites) no produjo ningún 502 ni 504 con
+2, 4, 8 ni 16 procesos: rechazar un ticket por su firma toma ~7 ms (265 `connect`/s con **2** procesos) y no abre la base.
+
+**Un `connect` válido** lee la credencial, gasta el ticket y registra el tab en MySQL (aquí en Docker Desktop, una cota
+pesimista). Pedidos `connect` con tickets válidos contra nginx, con concurrencia fija durante 10 s (sin los límites por IP,
+que solo protegen el puerto `wss`):
+
+| procesos (`pm.max_children`) | `connect`/s con 10 / 200 / 1.000 a la vez | latencia p50 con 200 / 1.000 a la vez | `/health` p50 con 200 / 1.000 a la vez |
+|---|---|---|---|
+| 1 | 61 / 64 / 65 | 2,9 s / 7,8 s (**650 de 1.624 con 504** a 1.000) | 2,8 s / 2,8 s (un 504) |
+| 2 | 88 / 128 / 107 | 1,3 s / 8,4 s | 1,3 s / 9,3 s |
+| 4 | 150 / 111 / 130 | 1,8 s / 6,5 s | 1,9 s / 6,4 s |
+| 8 | 170 / 189 / 175 | 1,0 s / 5,3 s | 1,1 s / 5,3 s |
+| 16 | 170 / 224 / 202 | 0,8 s / 4,7 s | 0,7 s / 4,7 s |
+| **2 pools: 4 para la app + 4 para `/centrifugo/*`** | 125 / 99 / 109 | 2,1 s / 8,4 s | **9 ms / 11 ms** (máx 387 ms) |
+
+- **Sin un pool aparte, una tormenta de reconexiones deja sin servicio a toda la app**: `/health` espera lo mismo que los
+  `connect` porque comparten la cola de php-fpm (5 s con 8 procesos y 1.000 a la vez). **Ponga `/centrifugo/*` en su propio
+  pool** (`location /centrifugo/` hacia otro `fastcgi_pass`): con 4+4 procesos la app siguió respondiendo en ~10 ms con
+  1.000 `connect` en cola, a costa de que los `connect` vayan más lentos (tienen menos procesos).
+- **Dimensione sabiendo que no escala sin fin.** Un proceso hace ~60 `connect`/s (~15 ms cada uno); la capacidad total sube
+  hasta ~8 procesos y se aplana en 170–220/s: el cuello pasa a estar fuera de PHP (MySQL en Docker y los clientes de la prueba
+  comparten la CPU). La reconexión masiva de N usuarios tarda como mínimo N / capacidad; mida la suya.
+- `fastcgi_read_timeout 15s` de la plantilla corta con 504 lo que espera más de 15 s (1 proceso con 1.000 a la vez); el cliente
+  reintenta con espera. Es preferible a dejar colgado al cliente; súbalo solo si acepta esas esperas.
+- Reconexión de 300 usuarios tras una misma IP y reinicio de Centrifugo, sin límites: 5,4 s con 1 proceso, 4,3 s con 2 y
+  3,4–4,1 s con 4–16; con los límites de la plantilla, 7–8,5 s con 2–16 (lo marca `limit_req`, no php-fpm). 300 usuarios no
+  saturan ni 1 proceso: con 5.000 sí, y no se midió.
+- **Las rutas `/centrifugo/*` no deben abrir sesión.** Con la demo abriéndola en todas las rutas, cada `connect`, también con un
+  ticket falso, dejaba un archivo de sesión (1.141 archivos tras 6 s de carga). El proxy no usa `$_SESSION` (la identidad sale
+  del ticket o de la conexión): salte la sesión para esa ruta en el arranque de su app, como hace ahora `demo/bootstrap.php`
+  (16 archivos tras la misma carga, solo los de `/health`).
+- Aviso de configuración: sin una carpeta de sesiones escribible, `session_start()` fallaba en ~1 % de los pedidos con un error
+  fatal al limpiar la carpeta. `php-fpm` de Debian usa `/var/lib/php/sessions`; configure `session.save_path` si usa otra.
+
 ## Qué se verificó y qué no
 
 Verificado con Centrifugo real y `systemd` 257 en WSL2 (2026-12-27), usando la unidad completa y endurecida como unidad
@@ -153,7 +194,7 @@ de **usuario**:
 - como unidad de **sistema** con `User=centrifugo` y con `ProtectHome` y `PrivateTmp` activos (en la prueba hubo que
   quitar esas dos para ver el binario de prueba);
 - en un VPS real, y con el cortafuegos o el proxy inverso delante;
-- el reinicio masivo con php-fpm; con 5.000 clientes y `php -S` la recuperación **colapsó** (ver abajo).
+- el reinicio masivo con 5.000 clientes y php-fpm (con 300 usuarios sí, ver «php-fpm»); con 5.000 clientes y `php -S` la recuperación **colapsó** (ver abajo).
 
 ## Reiniciar Centrifugo con usuarios conectados
 
