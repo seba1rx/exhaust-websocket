@@ -19,7 +19,9 @@ async function http(method, path, body) {
 demo.http = http;
 
 const device = ExhaustWebsocket.deviceId();
-demo.wsUrl = `wss://localhost:${new URLSearchParams(location.search).get('ws') ?? 8443}/connection/websocket`;
+// el puerto sale de la URL solo para las pruebas: se acepta únicamente un número, o `?ws=1@otro.host` enviaría el ticket a otro servidor
+const wsPort = /^\d{1,5}$/.test(new URLSearchParams(location.search).get('ws') ?? '') ? new URLSearchParams(location.search).get('ws') : '8443';
+demo.wsUrl = `wss://localhost:${wsPort}/connection/websocket`;
 
 // Lo que el servidor puede llamar en este tab: lista cerrada, nunca eval.
 const ws = new ExhaustWebsocket({

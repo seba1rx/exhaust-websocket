@@ -103,4 +103,6 @@ $('notify').addEventListener('click', () => http('POST', '/notify', { text: `hol
 $('call').addEventListener('click', async () => log('server_call', (await http('POST', '/call', { tab: demo.tabId, method: 'tab.state' })).body));
 $('logout').addEventListener('click', () => http('POST', '/logout', {}));
 
-demo.wsUrl = `wss://localhost:${new URLSearchParams(location.search).get('ws') ?? 8443}/connection/websocket`;
+// el puerto sale de la URL solo para las pruebas: se acepta únicamente un número, o `?ws=1@otro.host` enviaría el ticket a otro servidor
+const wsPort = /^\d{1,5}$/.test(new URLSearchParams(location.search).get('ws') ?? '') ? new URLSearchParams(location.search).get('ws') : '8443';
+demo.wsUrl = `wss://localhost:${wsPort}/connection/websocket`;
