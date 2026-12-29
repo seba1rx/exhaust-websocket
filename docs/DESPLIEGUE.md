@@ -78,6 +78,21 @@ journalctl -u exhaust-websocket-maintain -n 5      # sent=0 tabs_purged=0
 
 Si deja de correr, `exhaust_websocket_outbox_overdue_seconds` crece (ver las métricas en `docs/INTEGRACION.md`).
 
+## Qué exponer y qué limitar
+
+Defensa en profundidad, a configurar en el proxy inverso que tenga delante (ejemplos con nginx; **no verificados** aquí):
+
+- **`/centrifugo/*` no es para Internet.** Lo llama Centrifugo, no el navegador. Hoy solo lo protege el secreto del proxy;
+  si ese secreto se filtrara, cualquiera podría hacerse pasar por un usuario. Bloquéelo hacia fuera y déjelo pasar solo
+  desde la propia máquina: `location /centrifugo/ { allow 127.0.0.1; deny all; ... }` (en el servidor público; Centrifugo
+  llama a PHP por un servidor o puerto que no se publica).
+- **Límite por IP en el puerto `wss` público.** Cada conexión, aun sin ticket válido, hace que Centrifugo llame a
+  `/centrifugo/connect` y PHP arranque la app antes de rechazarla. Ponga `limit_conn` (conexiones simultáneas) y
+  `limit_req` (conexiones por segundo) por IP delante del puerto de Centrifugo, o un cortafuegos equivalente. El límite
+  de pedidos hacia PHP de más abajo protege a PHP, pero no frena a quien llena Centrifugo.
+- **La API interna (8444) y `/metrics` nunca se publican**, ni se quita el secreto de `/centrifugo/*`.
+- **La URL de la API** (`centrifugo_url`) debe ser `https` o de esta misma máquina: el package rechaza una URL `http` hacia
+  otro host porque la clave viajaría en claro.
 ## Qué se verificó y qué no
 
 Verificado con Centrifugo real y `systemd` 257 en WSL2 (2026-12-27), usando la unidad completa y endurecida como unidad
