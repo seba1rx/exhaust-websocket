@@ -2,9 +2,24 @@
     "name": "seba1rx/exhaust-websocket",
     "description": "Websockets for exhaust/engeen apps on top of Centrifugo (free edition)",
     "type": "library",
-    "license": "proprietary",
-    "minimum-stability": "dev",
-    "prefer-stable": true,
+    "license": "MIT",
+    "keywords": [
+        "websocket",
+        "centrifugo",
+        "php",
+        "exhaust",
+        "engeen",
+        "realtime"
+    ],
+    "homepage": "https://github.com/seba1rx/ExhaustWebsocket",
+    "authors": [
+        {
+            "name": "Sebastián Basilio Arenas"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/seba1rx/ExhaustWebsocket/issues"
+    },
     "require": {
         "php": ">=8.4",
         "ext-curl": "*",
@@ -15,34 +30,25 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^12.1",
-        "seba1rx/exhaust": "@dev",
-        "seba1rx/tabmanager": "@dev"
+        "seba1rx/exhaust": "^1.9",
+        "seba1rx/tabmanager": "^1.2"
     },
     "suggest": {
         "seba1rx/exhaust": "Integración con exhaust (src/Exhaust)",
         "seba1rx/tabmanager": "Respaldo de gestión de tabs; TabManagerIndex lo usa"
     },
     "autoload": {
-        "psr-4": { "ExhaustWebsocket\\": "src/" }
+        "psr-4": {
+            "ExhaustWebsocket\\": "src/"
+        }
     },
     "autoload-dev": {
-        "psr-4": { "ExhaustWebsocket\\Tests\\": "tests/php/", "Demo\\": "demo/src/" }
-    },
-    "config": { "sort-packages": true },
-    "repositories": {
-        "tabmanager": {
-            "type": "path",
-            "url": "../../tabmanager",
-            "options": {
-                "symlink": true
-            }
-        },
-        "exhaust": {
-            "type": "path",
-            "url": "../../exhaust",
-            "options": {
-                "symlink": true
-            }
+        "psr-4": {
+            "ExhaustWebsocket\\Tests\\": "tests/php/",
+            "Demo\\": "demo/src/"
         }
+    },
+    "config": {
+        "sort-packages": true
     }
 }
