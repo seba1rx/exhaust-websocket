@@ -33,6 +33,12 @@ Routes::register($routes, ['csrf', $credentials]);  // /centrifugo/connect|refre
 Las rutas de la app que usen el estado en tiempo real (y las que el navegador llama para recuperarlo) llevan el
 middleware `$credentials`: así un dispositivo reemplazado recibe 401 en HTTP.
 
+**No abra la sesión en `/centrifugo/*`.** Esas rutas las llama Centrifugo, sin cookie, y no usan `$_SESSION` (la identidad sale
+del ticket firmado o de la conexión ya autenticada). Si el arranque de su app abre la sesión en todas las rutas, cada
+`connect`, también con un ticket falso, crea un archivo de sesión: miles por minuto bajo un ataque. Declare el prefijo en
+la configuración de exhaust (`'request' => ['api_prefixes' => ['centrifugo']]`) y abra la sesión solo si
+`\Exhaust\App::usesSession($app->request)` es verdadero (ejemplo en `demo/bootstrap.php`).
+
 ## 3. Tablas
 
 ```bash

@@ -32,7 +32,12 @@ if (PHP_SAPI !== 'cli') {
     $app->init();
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
-    $session = new \Exhaust\Session\ExhaustSessionAdmin(['sessionLifetime' => 1800, 'sameSite' => 'Strict']);
-    $session->activateSession();
-    $app->sessionManager = $session;
+    // Lo que llama Centrifugo no lleva cookie ni usa la sesión (la identidad sale del ticket firmado o de la conexión):
+    // abrirla aquí crearía un archivo de sesión por cada `connect`, también con un ticket falso. `request.api_prefixes`
+    // (config.php) lo decide con el análisis de ruta de exhaust, no con `parse_url` (que lee `//centrifugo/x` como host).
+    if (\Exhaust\App::usesSession($app->request)) {
+        $session = new \Exhaust\Session\ExhaustSessionAdmin(['sessionLifetime' => 1800, 'sameSite' => 'Strict']);
+        $session->activateSession();
+        $app->sessionManager = $session;
+    }
 }
