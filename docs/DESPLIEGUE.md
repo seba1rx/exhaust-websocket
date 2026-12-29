@@ -170,6 +170,11 @@ que solo protegen el puerto `wss`):
   comparten la CPU). La reconexión masiva de N usuarios tarda como mínimo N / capacidad; mida la suya.
 - `fastcgi_read_timeout 15s` de la plantilla corta con 504 lo que espera más de 15 s (1 proceso con 1.000 a la vez); el cliente
   reintenta con espera. Es preferible a dejar colgado al cliente; súbalo solo si acepta esas esperas.
+- **5.000 clientes tras reiniciar Centrifugo colapsan también con php-fpm** (pool compartido de 16 procesos, sin límites): a los
+  12 min no habían conectado todos, 30.000 `connect` abandonados (499) y `/health` en 504. Hace falta el límite de pedidos
+  simultáneos hacia PHP de la sección «Reiniciar Centrifugo con usuarios conectados».
+- `worker_connections` de nginx: cada websocket ocupa dos conexiones (navegador y Centrifugo). Con 5.000 clientes y el valor por
+  defecto de la prueba (4.096 por proceso, 2 procesos) nginx devolvió 500; dimensiónelo y suba `worker_rlimit_nofile`.
 - Reconexión de 300 usuarios tras una misma IP y reinicio de Centrifugo, sin límites: 5,4 s con 1 proceso, 4,3 s con 2 y
   3,4–4,1 s con 4–16; con los límites de la plantilla, 7–8,5 s con 2–16 (lo marca `limit_req`, no php-fpm). 300 usuarios no
   saturan ni 1 proceso: con 5.000 sí, y no se midió.
