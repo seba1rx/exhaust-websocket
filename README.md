@@ -27,7 +27,7 @@ le pregunta a PHP (por HTTP) quién puede conectarse y a qué canales.
 
 ## Estado
 
-Versión **0.1** (primer release): sirve para un piloto en **un solo nodo, con un objetivo de 1.500 conexiones
+Versión **1.0.0**: sirve para un piloto en **un solo nodo, con un objetivo de 1.500 conexiones
 simultáneas**. Lo que se probó y lo que no está en `docs/DESPLIEGUE.md`. En concreto, todavía **no** hay:
 revisión de seguridad hecha por una persona (solo por modelos), certificado real probado, varios nodos (Redis) ni
 despliegue en un servidor de producción. Si lo usas con datos reales, haz tu propia revisión.
@@ -65,7 +65,7 @@ Mientras el package no esté en Packagist, instálalo desde el repositorio:
 
 ```bash
 composer config repositories.exhaust-websocket vcs https://github.com/seba1rx/ExhaustWebsocket
-composer require seba1rx/exhaust-websocket:^0.1
+composer require seba1rx/exhaust-websocket:^1.0
 ```
 
 Los archivos del navegador están en `vendor/seba1rx/exhaust-websocket/assets/`: `exhaust-websocket.js` (cliente) y
