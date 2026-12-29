@@ -5,14 +5,15 @@
 # Sin root: `apt-get download nginx nginx-common` y `dpkg -x` en una carpeta basta para obtener el binario.
 # Puertos: 8390 (app, por nginx), 8391 (PHP), 8743 (wss, por nginx), 8744 (API interna), 8745 (Centrifugo, texto plano).
 # NO_LIMITS=1 quita los límites (las líneas «# LIMIT» de la plantilla) para medir la diferencia.
-# Variables del límite: RATE (pedidos/s por IP, 10), BURST (20), CONN (conexiones simultáneas por IP, 20), ATTEMPTS (400).
+# Variables del límite: RATE (pedidos/s por IP, 50), BURST (100), CONN (conexiones simultáneas por IP, 500), ATTEMPTS (2000).
+# SCENARIO=nat (en vez del ataque): CLIENTS usuarios legítimos tras UNA misma IP conectan a la vez y reconectan tras reiniciar Centrifugo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NGINX_BIN="${NGINX_BIN:-nginx}"
 command -v "$NGINX_BIN" >/dev/null || { echo "No encuentro nginx: use NGINX_BIN=/ruta/nginx" >&2; exit 2; }
 export WS_VAR_DIR="$PWD/var/nginx" APP_PORT=8390 WS_PORT=8743 WS_INTERNAL_PORT=8744 PHP_PORT=8391 CENTRIFUGO_PORT=8745
 export WS_CENTRIFUGO_BIN="$PWD/var/bin/centrifugo" WS_DEMO_LOAD_USERS=50 WS_TICKET_LIMIT=1000000
-export RATE="${RATE:-10}" BURST="${BURST:-20}" CONN="${CONN:-20}" ATTEMPTS="${ATTEMPTS:-400}"
+export CLIENTS="${CLIENTS:-100}" RATE="${RATE:-50}" BURST="${BURST:-100}" CONN="${CONN:-500}" ATTEMPTS="${ATTEMPTS:-2000}"
 
 [ -x "$WS_CENTRIFUGO_BIN" ] || bin/get-centrifugo.sh
 rm -rf var/nginx && mkdir -p var/nginx
@@ -44,13 +45,14 @@ PHP_PID=$!
 NGINX_PID=$!
 "$WS_CENTRIFUGO_BIN" -c "$V/centrifugo.json" >"$V/log/centrifugo.log" 2>&1 &
 CENTRIFUGO_PID=$!
+echo "$CENTRIFUGO_PID" > "$V/centrifugo.pid"
 cleanup() { kill "$CENTRIFUGO_PID" "$NGINX_PID" 2>/dev/null || true; pkill -P "$PHP_PID" 2>/dev/null || true; kill "$PHP_PID" 2>/dev/null || true; }
 trap cleanup EXIT
 for _ in $(seq 50); do curl -fs "http://localhost:$APP_PORT/health" >/dev/null 2>&1 && break; sleep 0.2; done
 for _ in $(seq 50); do curl -fs "http://127.0.0.1:$WS_INTERNAL_PORT/health" >/dev/null 2>&1 && break; sleep 0.2; done
 
 set +e
-NODE_EXTRA_CA_CERTS="$V/tls/cert.pem" LIMITS="$([ -z "${NO_LIMITS:-}" ] && echo yes || echo no)" node tests/nginx-limits.mjs
+NODE_EXTRA_CA_CERTS="$V/tls/cert.pem" LIMITS="$([ -z "${NO_LIMITS:-}" ] && echo yes || echo no)" node "tests/nginx-${SCENARIO:-limits}.mjs"
 status=$?
 set -e
 echo "--- nginx (error.log): $(grep -c 'limiting' "$V/log/nginx-error.log" || true) líneas de limitación"

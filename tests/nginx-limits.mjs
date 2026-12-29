@@ -11,8 +11,8 @@ import fs from 'node:fs';
 const { WS_VAR_DIR, WS_PORT, APP_PORT } = process.env;
 const LIMITS = process.env.LIMITS === 'yes';
 const ATTEMPTS = Number(process.env.ATTEMPTS ?? 400);
-const RATE = Number(process.env.RATE ?? 10);
-const BURST = Number(process.env.BURST ?? 20);
+const RATE = Number(process.env.RATE ?? 50);
+const BURST = Number(process.env.BURST ?? 100);
 const CONCURRENCY = 50;
 const secrets = JSON.parse(fs.readFileSync(`${WS_VAR_DIR}/secrets.json`, 'utf8'));
 const ca = fs.readFileSync(`${WS_VAR_DIR}/tls/cert.pem`);
@@ -150,8 +150,8 @@ console.log(`3) 3 s después, la IP atacante recibe: ${after.status}`);
 expect(after.status === 101, 'el límite no es un bloqueo permanente: la IP vuelve a conectar al calmarse');
 
 // 4) limit_conn aislado: 40 websockets que se quedan abiertos desde otra IP, a un ritmo (8/s) que limit_req no frena
-if (LIMITS) {
-    const CONN = Number(process.env.CONN ?? 20);
+if (LIMITS && Number(process.env.CONN ?? 500) <= 30) {
+    const CONN = Number(process.env.CONN ?? 500);
     const open = [];
     const statuses = [];
     for (let k = 0; k < 40; k++) {
@@ -183,6 +183,8 @@ if (LIMITS) {
     });
     expect(again === 101, 'al cerrarse las conexiones, la IP vuelve a poder abrir una');
 }
+
+// (con CONN > 30 el paso 4 no se ejecuta: 40 conexiones no llegan al tope; pruebe con CONN=20)
 
 // 5) /centrifugo/* solo desde esta máquina
 const external = await appPost('127.0.0.2', { 'X-Proxy-Secret': secrets.proxy_secret });
