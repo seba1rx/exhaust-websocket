@@ -36,6 +36,20 @@ const http = (page, method, path, body) => page.evaluate(([m, p, b]) => window.d
 const tabs = async (page) => (await http(page, 'GET', '/tabs')).body.tabs;
 const tabId = (page) => page.evaluate(() => window.demo.tabId);
 
+test.describe('URL del websocket', () => {
+    test('un ?ws= que no es un puerto no cambia el host al que se envía el ticket', async ({ browser }) => {
+        const context = await device(browser);
+        const page = await context.newPage();
+        for (const evil of ['1@evil.example', '8443/../x', '1e3', '99999999', '']) {
+            await page.goto(`/?ws=${encodeURIComponent(evil)}`);
+            const url = await page.evaluate(() => window.demo.wsUrl);
+            expect(url).toBe('wss://localhost:8443/connection/websocket');
+        }
+        await page.goto(`/?ws=${WS_PORT}`);
+        expect(await page.evaluate(() => window.demo.wsUrl)).toBe(`wss://localhost:${WS_PORT}/connection/websocket`);
+    });
+});
+
 test.describe('aislamiento por tenant', () => {
     test('un aviso llega a su tenant y a ningún otro; el RPC usa el tenant autenticado', async ({ browser }) => {
         const ana = await open(await device(browser), 'acme.ana');
