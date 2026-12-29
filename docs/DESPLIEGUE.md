@@ -91,10 +91,10 @@ los `@MARCADORES@`) y la probó `bin/nginx-limits.sh` con nginx 1.26.3 real (202
 - **Límite por IP en el puerto `wss` público.** Cada conexión, aun sin ticket válido, hace que Centrifugo llame a
   `/centrifugo/connect` y PHP arranque la app antes de rechazarla. Ponga `limit_conn` (conexiones simultáneas) y
   `limit_req` (conexiones por segundo) por IP delante del puerto de Centrifugo, o un cortafuegos equivalente. El límite
-  de pedidos hacia PHP de más abajo protege a PHP, pero no frena a quien llena Centrifugo. La plantilla usa 10 conexiones por
-  segundo por IP con ráfaga de 20 y 20 conexiones simultáneas. **Ajústelo a su caso:** muchos usuarios detrás de una misma
-  IP (una oficina, un NAT de operador) comparten el cupo y, tras reiniciar Centrifugo, su reconexión simultánea se vería
-  limitada (reciben 503 y reintentan con espera). Con `limit_req` por IP no se puede distinguir a un atacante de esa oficina.
+  de pedidos hacia PHP de más abajo protege a PHP, pero no frena a quien llena Centrifugo. Valores de la plantilla: 50 conexiones por
+  segundo por IP, ráfaga de 100 y 500 conexiones simultáneas. **No baje de ahí sin medir con sus usuarios** (ver «Usuarios
+  detrás de una misma IP»): con 10/s, ráfaga 20 y 20 conexiones, solo conectan 20 usuarios de una oficina y los demás no
+  entran nunca. Con `limit_req` por IP no se puede distinguir a un atacante de esa oficina.
 - **La API interna (8444) y `/metrics` nunca se publican**, ni se quita el secreto de `/centrifugo/*`.
 - **La URL de la API** (`centrifugo_url`) debe ser `https` o de esta misma máquina: el package rechaza una URL `http` hacia
   otro host porque la clave viajaría en claro.
@@ -109,12 +109,35 @@ otra IP. Con 4.000 conexiones falsas, 50 a la vez:
 | | pedidos de `connect` que llegan a PHP | duración del ataque | usuario legítimo (conectó siempre) |
 |---|---|---|---|
 | sin límites | 4.039 | 28,8 s | p50 470 ms, máx 1.037 ms |
-| `limit_conn 20` + `limit_req 10r/s burst 20` | 175 (3.851 rechazadas con 503) | 13,2 s | p50 267 ms, máx 682 ms |
+| `limit_conn 20` + `limit_req 10r/s burst 20` (valores estrictos, ver abajo) | 175 (3.851 rechazadas con 503) | 13,2 s | p50 267 ms, máx 682 ms |
 
 También se comprobó que `limit_conn` por sí solo deja abiertas exactamente 20 conexiones por IP (las otras 20 reciben 503) y
 que el límite no bloquea para siempre: 3 s después de un ataque la IP vuelve a conectar. Límites: todo ocurre en loopback con
 IPs de origen distintas (127.0.0.2 y 127.0.0.3); no se midió con tráfico de Internet, con IPv6 ni con php-fpm, y el
 atacante no es distribuido (con muchas IPs el límite por IP no basta: use un cortafuegos o un servicio contra ataques).
+
+### Usuarios detrás de una misma IP
+
+Los valores estrictos de arriba protegen más a PHP pero castigan a quien comparte IP. `SCENARIO=nat bin/nginx-limits.sh`
+conecta N usuarios legítimos desde **una** IP, todos a la vez, y después reinicia Centrifugo a la fuerza (`kill -9`) para
+ver cuánto tardan en volver con las esperas del cliente (200 ms a 5 s). Tiempo hasta que están todos (o el 99 % tras el
+reinicio):
+
+| límites (`limit_req` por segundo / ráfaga / `limit_conn`) | 100 usuarios: conectar / tras reinicio | 300 usuarios: conectar / tras reinicio |
+|---|---|---|
+| ninguno | 1,3 s / 2,7 s | 4,0 s / 3,5 s |
+| 10 / 20 / 20 | **solo conectan 20 de 100**, nunca el resto | **solo conectan 20 de 300**, nunca el resto (5.163 rechazos) |
+| 10 / 20 / 500 | 10,0 s / 12,8 s | 30,2 s / 30,8 s |
+| 50 / 100 / 500 (plantilla) | 1,7 s / 2,9 s | 6,2 s / 7,1 s |
+| 100 / 200 / 1000 | 1,4 s / 1,8 s | 4,0 s / 3,7 s |
+
+- **`limit_conn` es el más peligroso**: es un tope duro por IP. Debe ser mayor que (usuarios × pestañas) de la mayor
+  oficina que atienda; con menos, los que sobran se quedan fuera indefinidamente y reintentan sin parar.
+- **`limit_req`** solo retrasa: con 10/s, 300 usuarios tardan 30 s en volver tras un reinicio; con 50/s y ráfaga 100, 6 s.
+- El coste de aflojar: un atacante desde una IP hace llegar a PHP ~50 pedidos/s en vez de ~10 (ataque de 2.000 conexiones:
+  562 llegaron a PHP en 9,3 s con los valores de la plantilla, contra 175 de 4.000 con los estrictos). PHP con 16 procesos
+  lo atiende; si el suyo es menor, baje `limit_req` pero suba `limit_conn`.
+- Un solo hilo de Node simula los usuarios (hasta 300); no se midieron más ni usuarios reales detrás de un NAT de operador.
 
 ## Qué se verificó y qué no
 
