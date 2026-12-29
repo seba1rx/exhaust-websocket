@@ -39,13 +39,18 @@ final class Publisher
      * El canal debe armarse con `Channels`, nunca con un nombre que venga del navegador: publicar donde él diga
      * rompería el aislamiento entre tenants.
      *
-     * @param string $channel Canal destino.
+     * @param string $channel Canal destino, armado con `Channels`.
      * @param array<string, mixed> $data Contenido.
+     * @throws \InvalidArgumentException Si el canal no tiene la forma de los de `Channels`.
      * @return void Solo encola: no habla con Centrifugo. Entrega «al menos una vez»: cada mensaje lleva `_mid` para que
      *         el cliente descarte un duplicado.
      */
     public function publish(string $channel, array $data): void
     {
+        // solo los tres canales que arma `Channels`: un nombre salido de otra parte (el navegador, por ejemplo) no se publica
+        if (preg_match('/^(?:tenant:[a-zA-Z0-9_-]{1,64}|user:[a-zA-Z0-9_-]{1,64}\.[a-zA-Z0-9_-]{1,64}|tab:[a-zA-Z0-9_-]{1,64}\.[a-zA-Z0-9_-]{1,64}\.[a-zA-Z0-9-]{8,64})$/D', $channel) !== 1) {
+            throw new \InvalidArgumentException('The channel is not one of tenant:, user: or tab: built with Channels.');
+        }
         // un timeout no dice si Centrifugo llegó a publicar: el reintento puede duplicar, y el cliente descarta por `_mid`
         $data['_mid'] ??= bin2hex(random_bytes(8));
         $this->outbox->add($channel, $data, $this->clock->now());
@@ -76,7 +81,7 @@ final class Publisher
                 $sent++;
             } catch (ServerUnavailable $e) {
                 if ($message->attempts >= $this->maxAttempts) {
-                    $this->logger->error('Publication dropped after repeated failures', ['channel' => $message->channel, 'attempts' => $message->attempts]);
+                    $this->logger->error('Publication dropped after repeated failures', ['message' => $message->id, 'attempts' => $message->attempts]);
                     $this->outbox->done($message->id);
                     break;
                 }

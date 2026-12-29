@@ -76,6 +76,23 @@ final class PublisherTest extends TestCase
         $this->assertCount(1, $first);
         $this->assertCount(0, $second);
     }
+    public function testOnlyChannelsBuiltWithChannelsArePublished(): void
+    {
+        $who = new \ExhaustWebsocket\Identity('acme', 'ana');
+        foreach ([\ExhaustWebsocket\Channels::tenant('acme'), \ExhaustWebsocket\Channels::user($who), \ExhaustWebsocket\Channels::tab($who, 'tab-12345')] as $ok) {
+            $this->publisher->publish($ok, ['a' => 1]);
+        }
+        $this->assertSame(3, $this->outbox->count());
+        foreach (['', 'tenant:', 'tenant:a.b', 'user:acme', 'tab:acme.ana', 'other:acme', "tenant:acme\n", 'tenant:acme:x', 'tenant:ac me'] as $bad) {
+            try {
+                $this->publisher->publish($bad, []);
+                $this->fail("se aceptó el canal «{$bad}»");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->assertSame(3, $this->outbox->count());
+    }
     public function testAnOutagePassTriesOneMessageOnlyAndLeavesTheRestUntouched(): void
     {
         $this->server->down = true;
