@@ -134,6 +134,20 @@ test('responde las llamadas del servidor solo con métodos registrados', async (
     assert.equal(evaluated, false);
 });
 
+test('una llamada publicada fuera del canal del tab no se ejecuta', async () => {
+    let ran = 0;
+    const { ws } = make({ options: { methods: { 'tab.sum': () => { ran++; return 1; } } } });
+    await ws.start();
+    const c = FakeCentrifuge.last;
+    const seen = [];
+    ws.addEventListener('publication', (e) => seen.push(e.detail.channel));
+    for (const channel of ['tenant:acme', 'user:acme.ana', 'x:tab:y']) {
+        await c.fire('publication', { channel, data: { type: 'call', id: 'i1', method: 'tab.sum' } });
+    }
+    assert.equal(ran, 0);
+    assert.deepEqual(c.rpcs, []);
+    assert.equal(seen.length, 3, 'sigue llegando como publicación normal');
+});
 test('usa el id de tab de tabmanager cuando está presente', async () => {
     globalThis.TabManagerClient = { ready: Promise.resolve(), tab: { id: '6ff19a11-97cb-4060-b68f-3b81836ec5f0' } };
     try {

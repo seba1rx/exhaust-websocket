@@ -220,12 +220,14 @@
                 this._seen.add(data._mid);
                 if (this._seen.size > SEEN_LIMIT) this._seen.delete(this._seen.values().next().value);
             }
-            if (this._held && data?.type !== 'call') {
+            // las llamadas solo valen por el canal del propio tab: una publicada en tenant: o user: llegaría a todos los tabs
+            const isCall = data?.type === 'call' && typeof channel === 'string' && channel.startsWith('tab:');
+            if (this._held && !isCall) {
                 this._held.push({ channel, data });
                 return;
             }
             this._emit('publication', { channel, data });
-            if (data?.type !== 'call') return;
+            if (!isCall) return;
             const methods = this.options.methods;
             const method = Object.hasOwn(methods, data.method) ? methods[data.method] : null;
             let result;
