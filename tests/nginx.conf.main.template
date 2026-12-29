@@ -1,0 +1,16 @@
+worker_processes 2;
+pid @VAR@/nginx.pid;
+error_log @VAR@/log/nginx-error.log warn;
+events { worker_connections 4096; }
+http {
+    access_log @VAR@/log/nginx-access.log;
+    log_format ws '$server_port $remote_addr "$request" $status';
+    access_log @VAR@/log/nginx-ws.log ws;
+    # las rutas temporales compiladas en el binario (/var/lib/nginx) no existen sin root
+    client_body_temp_path @VAR@/nginx-tmp/body;
+    proxy_temp_path @VAR@/nginx-tmp/proxy;
+    fastcgi_temp_path @VAR@/nginx-tmp/fastcgi;
+    uwsgi_temp_path @VAR@/nginx-tmp/uwsgi;
+    scgi_temp_path @VAR@/nginx-tmp/scgi;
+    include @CONF@;
+}

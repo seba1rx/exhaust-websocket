@@ -1,0 +1,50 @@
+# nginx delante de Centrifugo y de la app. Es la configuración que probó `bin/nginx-limits.sh`; los @MARCADORES@ se
+# reemplazan por los valores reales (puertos, rutas y certificado). Va dentro del bloque `http { ... }`.
+#
+# Las líneas que terminan en «# LIMIT» son los límites por IP; la prueba las quita para medir sin ellos.
+
+limit_conn_zone $binary_remote_addr zone=ws_conn:10m;
+limit_req_zone  $binary_remote_addr zone=ws_req:10m rate=@RATE@r/s;
+limit_conn_status 503;
+limit_req_status  503;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# 1) Puerto público del websocket: TLS aquí, Centrifugo detrás en texto plano y solo en loopback.
+server {
+    listen @WSS_PORT@ ssl;
+    ssl_certificate     @CERT@;
+    ssl_certificate_key @KEY@;
+
+    location /connection/websocket {
+        limit_conn ws_conn @CONN@;                    # LIMIT
+        limit_req  zone=ws_req burst=@BURST@ nodelay; # LIMIT
+        proxy_pass http://127.0.0.1:@CENTRIFUGO_PORT@;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_read_timeout 3600s;   # Centrifugo manda un ping cada 25 s: la conexión no está inactiva
+    }
+    location / { return 404; }
+}
+
+# 2) La app. `/centrifugo/*` solo lo llama Centrifugo, desde esta máquina: nunca desde Internet.
+server {
+    listen @APP_PORT@;
+
+    location /centrifugo/ {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        proxy_pass http://localhost:@PHP_PORT@;
+        proxy_set_header Host $host;
+    }
+    location / {
+        proxy_pass http://localhost:@PHP_PORT@;
+        proxy_set_header Host $host;
+    }
+}
