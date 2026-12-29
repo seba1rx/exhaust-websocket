@@ -34,12 +34,12 @@
      * @param {object} options.Engeen El objeto `Engeen` de engeen.js (con su driver de diálogos registrado).
      * @param {boolean} [options.trustHtml=false] Deja pasar el HTML de `html` y de los títulos de toast sin escapar.
      * @param {(channel: string) => boolean} [options.accept] Filtra por canal; por defecto todos los de este cliente.
-     * @param {string[]|null} [options.htmlTargets] Ids de elemento donde `html` puede escribir; por defecto cualquiera.
+     * @param {string[]|null} [options.htmlTargets] Ids de elemento donde `html` puede escribir; por defecto ninguno (`null` = cualquiera, solo si la página lo necesita).
      * @param {Document} [options.document] Documento donde se escribe `html` (por defecto el global).
      * @returns {() => void} Función que desconecta el puente.
      */
     function bridgeEngeen(ws, options) {
-        const { Engeen, trustHtml = false, accept = () => true, htmlTargets = null } = options;
+        const { Engeen, trustHtml = false, accept = () => true, htmlTargets = [] } = options;
         const doc = options.document ?? root.document;
         if (!Engeen) throw new Error('bridgeEngeen needs the Engeen object');
 

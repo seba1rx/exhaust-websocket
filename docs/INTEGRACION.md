@@ -128,7 +128,7 @@ $publisher->publish(Channels::user($who), Push::new()
 <script src="/exhaust-websocket-engeen.js"></script>   <!-- después del cliente -->
 <script src="/engeen.js"></script>                     <!-- con su driver de diálogos registrado -->
 <script>
-    ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept: (channel) => channel.startsWith('user:') });
+    ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept: (channel) => channel.startsWith('user:'), htmlTargets: ['estado'] });
 </script>
 ```
 
@@ -141,7 +141,8 @@ $publisher->publish(Channels::user($who), Push::new()
 - `Push` valida tipos, largos (2.000 caracteres), duración (1–10 s) e ids; el puente vuelve a validar y descarta lo que no
   encaja, avisando con el evento `engeen_rejected` (`detail.reason`).
 - Use `accept` para limitarlo a los canales que quiera (p. ej. solo `user:`): un aviso de otro canal se ignora, y
-  `htmlTargets: ['estado']` para que `html` solo pueda escribir en esos ids (por defecto, en cualquiera de la página).
+  `htmlTargets: ['estado']` para que `html` solo pueda escribir en esos ids. Sin `htmlTargets`, `html` no escribe en ningún
+  elemento (toast y log siguen funcionando); `htmlTargets: null` lo abre a cualquier id de la página, solo si lo necesita.
 - Un aviso es como cualquier otro: pasa por el outbox, se entrega al menos una vez y se descarta el repetido por su `_mid`.
   Los que lleguen durante una recuperación (sección 7) se aplican después del estado.
 

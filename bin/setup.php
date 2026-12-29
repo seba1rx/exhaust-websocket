@@ -13,6 +13,8 @@ foreach (['', '/tls', '/sessions', '/log'] as $dir) {
     is_dir($var . $dir) || mkdir($var . $dir, 0700, true);
 }
 
+// los archivos con secretos nacen 0600: sin una ventana con los permisos por defecto
+umask(0177);
 $secretsFile = $var . '/secrets.json';
 if (!is_file($secretsFile)) {
     file_put_contents($secretsFile, json_encode([

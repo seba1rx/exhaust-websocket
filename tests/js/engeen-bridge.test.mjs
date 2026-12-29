@@ -27,7 +27,7 @@ function setup({ toastThrows = false, ...options } = {}) {
 const XSS = '<img src=x onerror="window.pwned=1">';
 
 test('toast, log y html se aplican; el HTML llega como texto', () => {
-    const { calls, els, push } = setup();
+    const { calls, els, push } = setup({ htmlTargets: ['estado'] });
     push({ type: 'engeen', commands: { toast: { success: { title: `Hola ${XSS}`, duration: 5000 } }, log: { info: { text: 'x', details: 'd' } }, html: { estado: XSS } } });
     assert.equal(els.estado.textContent, XSS);
     assert.equal(els.estado.innerHTML, '');
@@ -36,7 +36,7 @@ test('toast, log y html se aplican; el HTML llega como texto', () => {
 });
 
 test('con trustHtml el HTML pasa tal cual', () => {
-    const { calls, els, push } = setup({ trustHtml: true });
+    const { calls, els, push } = setup({ trustHtml: true, htmlTargets: ['estado'] });
     push({ type: 'engeen', commands: { toast: { info: { title: '<b>x</b>' } }, html: { estado: '<b>y</b>' } } });
     assert.equal(els.estado.innerHTML, '<b>y</b>');
     assert.equal(calls.toast[0][1].title, '<b>x</b>');
@@ -104,6 +104,17 @@ test('htmlTargets limita en qué elementos puede escribir html', () => {
     push({ type: 'engeen', commands: { html: { estado: 'x' } } });
     assert.equal(els.estado.textContent, '');
     assert.deepEqual(rejected, ['html_target_or_content_invalid']);
+});
+
+test('sin htmlTargets, html no escribe en ningún elemento; null lo abre a cualquiera', () => {
+    const closed = setup();
+    closed.push({ type: 'engeen', commands: { html: { estado: 'x' } } });
+    assert.equal(closed.els.estado.textContent, '');
+    assert.deepEqual(closed.rejected, ['html_target_or_content_invalid']);
+
+    const open = setup({ htmlTargets: null });
+    open.push({ type: 'engeen', commands: { html: { estado: 'x' } } });
+    assert.equal(open.els.estado.textContent, 'x');
 });
 
 test('un id de html como __proto__ no contamina nada', () => {
