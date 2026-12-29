@@ -3,6 +3,11 @@
 Para un VPS Linux con `systemd`. Las unidades están en `deploy/systemd/`; hay una prueba (`DeployUnitsTest`) que impide
 que pierdan sus garantías al editarlas. Los pasos de la 1 a la 4 se hacen como root.
 
+**Capacidad objetivo: 1.500 conexiones simultáneas en un nodo** (Centrifugo y PHP en la misma máquina). Medido: 1.000
+clientes, entrega completa y recuperación de un reinicio de Centrifugo en ~6 s; con 2.500 clientes y un límite de
+admisión delante de `php -S` se recuperaron todos en 71,5 s (sin el límite, 346 en 120 s). **1.500 exactos no se midieron**, y con 5.000 el reinicio colapsa (ver «Reiniciar
+Centrifugo con usuarios conectados»). Más de un nodo necesita Redis, que no se probó.
+
 ## 1. Usuario y binario
 
 ```bash
