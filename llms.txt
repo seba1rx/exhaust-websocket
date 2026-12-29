@@ -2,9 +2,13 @@
 
 > Websockets for exhaust/engeen apps (Composer package `seba1rx/exhaust-websocket`) on top of Centrifugo OSS >= 6.10.5. PHP keeps answering one request at a time: there is no permanent PHP process. Centrifugo holds the connections and asks PHP (an HTTP proxy) who may connect and which channels they get. The server pushes to the browser; the browser calls the server through RPC; the server can also call a browser tab and wait for its answer.
 
-PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MySQL/MariaDB for state · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0). The Exhaust integration lives in `src/Exhaust/`; the rest of `src/` does not depend on exhaust.
+PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MIT license · version 0.1 · MySQL/MariaDB for state (the only store today) · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0, exact) · Centrifugo >= 6.10.5. **The core does not depend on exhaust, engeen or tabmanager** (a test enforces it): only `src/Exhaust/` uses exhaust. Any PHP app can use it; the Exhaust integration is a convenience.
 
-Docs in the repo: `docs/INTEGRACION.md` (step by step, in Spanish), `docs/DESPLIEGUE.md` (systemd, in Spanish), `README.md`, `demo/` (a complete exhaust app that follows the guide).
+Install: `composer require seba1rx/exhaust-websocket` and `npm install centrifuge@5.8.0`. Until it is on Packagist: `composer config repositories.exhaust-websocket vcs https://github.com/seba1rx/ExhaustWebsocket` then `composer require seba1rx/exhaust-websocket:^0.1`. Copy `vendor/seba1rx/exhaust-websocket/assets/*.js` to your public folder, after `centrifuge.js`.
+
+**Which path to follow:** the app uses exhaust → "Setup (an exhaust app)" below and `docs/INTEGRACION.md`. Any other PHP app → "Without a framework" below. Capacity target: 1,500 simultaneous connections on one node (see "Capacity").
+
+Docs in the repo: `docs/INTEGRACION.md` (exhaust, step by step, in Spanish), `docs/DESPLIEGUE.md` (nginx, php-fpm, systemd, measurements, in Spanish), `docs/examples/plain-php/` (no framework), `README.md`, `demo/` (a complete exhaust app that follows the guide).
 
 ---
 
@@ -40,6 +44,31 @@ Console (`bin/...`): `MaintainCommand` (`websocket:maintain`), `TableCommand` (`
 - `websocket:table [--path=] [--prefix=ws_]` writes a migration (`create_websocket_tables`) that creates/drops the five tables (`leases`, `calls`, `tabs`, `used_tickets`, `outbox`). The prefix must be `[a-z][a-z0-9_]{0,30}` and equal `table_prefix`.
 - `websocket:config --secrets=file.json --app-url=http://127.0.0.1:8090 --origins=https://app.example.com [--cert --key --out --port --internal-port --log-level]` writes `centrifugo.json` (mode 0600). `file.json` holds `api_key` and `proxy_secret` (>= 16 chars each). Origins are exact (`scheme://host[:port]`); `*` is refused. Without `--cert/--key` Centrifugo serves plain HTTP: put a TLS proxy in front. Check with `centrifugo checkconfig -c centrifugo.json`. `CentrifugoConfig::build(array)` is the pure function behind it.
 - `websocket:maintain` delivers the pending outbox (`Publisher::flush`) and purges expired calls, old tab records and used tickets. Without it, messages that failed to publish are never retried and the tables grow.
+
+---
+
+## Without a framework (plain PHP, any framework)
+
+`docs/examples/plain-php/` (tested against MySQL by `PlainPhpExampleTest`) has four small files to copy: `bootstrap.php` (`websocketServices($cfg, $pdo)` builds the services), `centrifugo.php` (`handleCentrifugo`: the endpoint Centrifugo calls), `app.php` (login, ticket, publish) and `maintain.php` (cron). Create the tables with `Schema::create($prefix)` (a list of SQL statements) and write `centrifugo.json` with `CentrifugoConfig::build([...])` (`app_url`, `origins`, `api_key`, `proxy_secret`, optional `port`, `internal_port`, `tls`, `log_level`).
+
+```php
+$ws = websocketServices(['api_key' => $a, 'ticket_key' => $t /* >= 32 bytes */, 'proxy_secret' => $p /* >= 16 */], $pdo);
+
+// after YOUR app authenticated the user (tenant and user come from your session, never from the browser):
+$version = $ws['access']->login(new Identity($tenant, $user), $deviceId)->version;   // keep it in your session; cuts the previous device
+// POST /websocket/ticket, behind your session and CSRF; 401 if !$ws['access']->isCurrent($who, $version):
+$ticket = $ws['tickets']->issue($who, $tabId, $deviceId, $version);                  // ids: 8-64 letters, digits, "-"
+// POST /centrifugo/{connect,refresh,rpc}: no session, no cookie; the shared secret is the authentication:
+[$status, $json] = handleCentrifugo($ws, $action, $_SERVER['HTTP_X_PROXY_SECRET'] ?? null, file_get_contents('php://input'));
+// publish AFTER your transaction commits; delivery is at least once:
+$ws['publisher']->publish(Channels::tenant($tenant), ['type' => 'notice', 'text' => 'Hi']);
+$ws['publisher']->flush();
+// every minute (cron): $ws['housekeeping']->run()   // retries the outbox, purges expired rows
+```
+
+Pass `new ProxyHandler(..., tenantRunner: fn (string $tenant, callable $fn) => ...)` if your app keeps a global "current tenant" that must be set while the proxy runs. Behind nginx with TLS, Centrifugo can speak plain HTTP; never publish its internal port.
+
+The sections below show the exhaust helpers (`Session`, `Routes`, `Websocket`, console commands). Publish, RPC, server-to-tab calls, the browser client and the engeen bridge work the same with any framework.
 
 ---
 
@@ -141,6 +170,10 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 `vendor/bin/phpunit --display-warnings` (MySQL tests need `EXHAUST_WEBSOCKET_TEST_DB_DSN/_USER/_PASSWORD` and a database named `exhaust_websocket_test` or `engeen_test`; otherwise they are skipped = "not verified"). Browser tests: `npx playwright test` (prototype) and `npx playwright test -c playwright.demo.config.js` (the demo, needs `WS_DB_*`). JS client: `node --test tests/js/`.
 
+## Capacity
+
+Target: **1,500 simultaneous connections on one node**. Measured on one 8-core machine: 1,000 connections with full delivery (p50/p99 51/232 ms), and 1,000 clients back in ~6 s after restarting Centrifugo. Exactly 1,500 was not measured. Restarting Centrifugo with thousands of clients connected is the dangerous moment: everyone reconnects through PHP at once and a saturated PHP queue may never recover (5,000 collapse, also behind php-fpm). Put nginx in front with per-IP `limit_conn`/`limit_req`, size php-fpm, and give `/centrifugo/*` its own pool: `docs/DESPLIEGUE.md` and `deploy/nginx/` have the template and the numbers.
+
 ## Not done yet
 
-A real certificate, Redis for several nodes, and an independent security review. Do not expose the bundled prototype (`prototype/`) to the internet.
+A real certificate, Redis for several nodes, an independent security review by a person (only model reviews were done), a deployment on a production server, and secret rotation without downtime. Do not expose the bundled prototype (`prototype/`) to the internet.
