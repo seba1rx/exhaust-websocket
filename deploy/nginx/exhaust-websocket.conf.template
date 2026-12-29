@@ -1,6 +1,7 @@
 # nginx delante de Centrifugo y de la app. Es la configuración que probó `bin/nginx-limits.sh`; los @MARCADORES@ se
 # reemplazan por los valores reales (puertos, rutas y certificado). Va dentro del bloque `http { ... }`.
 #
+# Los marcadores APP_PASS (el resto de la app) y WS_PASS (solo `/centrifugo/`, que puede ir a otro pool de php-fpm) los reemplaza `bin/nginx-limits.sh` por app-proxy.snippet (servidor HTTP de PHP) o app-fastcgi.snippet (php-fpm).
 # Las líneas que terminan en «# LIMIT» son los límites por IP; la prueba las quita para medir sin ellos.
 
 limit_conn_zone $binary_remote_addr zone=ws_conn:10m;
@@ -40,11 +41,9 @@ server {
         allow 127.0.0.1;
         allow ::1;
         deny all;
-        proxy_pass http://localhost:@PHP_PORT@;
-        proxy_set_header Host $host;
+@WS_PASS@
     }
     location / {
-        proxy_pass http://localhost:@PHP_PORT@;
-        proxy_set_header Host $host;
+@APP_PASS@
     }
 }

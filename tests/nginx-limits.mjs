@@ -26,6 +26,16 @@ const phpConnectHits = () => {
     return log.filter((l) => l.startsWith(`${APP_PORT} `) && l.includes('POST /centrifugo/connect') && l.endsWith(' 200')).length;
 };
 
+/** Estados que nginx dio a `/centrifugo/connect` en el puerto de la app (200 = lo atendió PHP; 502/504 = PHP no daba abasto). */
+const appStatuses = () => {
+    const lines = fs.readFileSync(`${WS_VAR_DIR}/log/nginx-ws.log`, 'utf8').split('\n');
+    return lines.filter((l) => l.startsWith(`${APP_PORT} `) && l.includes('/centrifugo/connect')).reduce((a, l) => {
+        const status = l.slice(l.lastIndexOf(' ') + 1);
+        return { ...a, [status]: (a[status] ?? 0) + 1 };
+    }, {});
+};
+const diff = (after, before) => Object.fromEntries(Object.entries(after).map(([k, v]) => [k, v - (before[k] ?? 0)]).filter(([, v]) => v > 0));
+
 /** Una conexión del atacante: handshake de websocket, un connect con ticket falso y espera lo que conteste el servidor. */
 function attack() {
     return new Promise((resolve) => {
@@ -112,6 +122,7 @@ expect(times.every((t) => t !== null), 'el usuario legítimo conecta sin ataque 
 
 // 2) ataque con un usuario legítimo conectando a la vez
 const hitsBefore = phpConnectHits();
+const appBefore = appStatuses();
 const results = [];
 let next = 0;
 const started = performance.now();
@@ -120,16 +131,34 @@ const workers = Array.from({ length: CONCURRENCY }, async () => {
 });
 let attacking = true;
 const legitDuring = [];
+// ¿sigue atendiendo la app lo demás (la sonda de salud va por nginx, como un usuario)? Latencia y estado de cada pedido
+const probes = [];
+const probeLoop = (async () => {
+    while (attacking) {
+        const t = performance.now();
+        let status = 'error';
+        try { status = (await fetch(`http://localhost:${APP_PORT}/health`, { signal: AbortSignal.timeout(15_000) })).status; } catch { /* error de red */ }
+        probes.push([performance.now() - t, status]);
+        await sleep(100);
+    }
+})();
 const legitLoop = (async () => { while (attacking) { legitDuring.push(await legit()); await sleep(200); } })();
 await Promise.all(workers);
 attacking = false;
-await legitLoop;
+await Promise.all([legitLoop, probeLoop]);
 const seconds = (performance.now() - started) / 1000;
 await sleep(500);
 const hits = phpConnectHits() - hitsBefore;
 const byStatus = results.reduce((a, r) => ({ ...a, [r.status]: (a[r.status] ?? 0) + 1 }), {});
 console.log(`2) ataque de ${seconds.toFixed(1)} s: respuestas de nginx/Centrifugo ${JSON.stringify(byStatus)}`);
 console.log(`   llegaron a Centrifugo y contestó: ${results.filter((r) => r.reached).length} · pedidos de connect que llegaron a PHP: ${hits}`);
+const appCodes = diff(appStatuses(), appBefore);
+const probeOk = probes.filter(([, s]) => s === 200).map(([ms]) => ms).sort((a, b) => a - b);
+const q = (p) => probeOk[Math.min(probeOk.length - 1, Math.floor(probeOk.length * p))]?.toFixed(0);
+console.log(`   /connect en el puerto de la app: ${JSON.stringify(appCodes)} (200 lo atendió PHP; 502/504 no dio abasto)`);
+console.log(`   /health durante el ataque: ${probeOk.length}/${probes.length} ok, p50 ${q(0.5)} ms, p95 ${q(0.95)} ms, máx ${q(1)} ms` +
+    (probes.length - probeOk.length ? `, fallos: ${JSON.stringify(probes.filter(([, s]) => s !== 200).reduce((a, [, s]) => ({ ...a, [s]: (a[s] ?? 0) + 1 }), {}))}` : ''));
+console.log(`RESULT_FPM ${JSON.stringify({ hits, seconds, appCodes, probes: probes.length, probeOk: probeOk.length, p50: Number(q(0.5)), p95: Number(q(0.95)), max: Number(q(1)) })}`);
 const okDuring = legitDuring.filter((t) => t !== null);
 const sorted = okDuring.slice().sort((a, b) => a - b);
 console.log(`   usuario legítimo durante el ataque: ${okDuring.length}/${legitDuring.length} conectan, p50 ${sorted[Math.floor(sorted.length / 2)]?.toFixed(0)} ms, máx ${sorted.at(-1)?.toFixed(0)} ms`);

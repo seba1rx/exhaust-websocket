@@ -6,6 +6,10 @@
 # Puertos: 8390 (app, por nginx), 8391 (PHP), 8743 (wss, por nginx), 8744 (API interna), 8745 (Centrifugo, texto plano).
 # NO_LIMITS=1 quita los límites (las líneas «# LIMIT» de la plantilla) para medir la diferencia.
 # Variables del límite: RATE (pedidos/s por IP, 50), BURST (100), CONN (conexiones simultáneas por IP, 500), ATTEMPTS (2000).
+# FPM_BIN=/ruta/php-fpm [FPM_EXT_DIR=carpeta de las extensiones] [FPM_CHILDREN=8]: usa php-fpm (pm = static con FPM_CHILDREN
+# procesos, opcache activo) en vez del servidor HTTP de PHP. Puerto de FastCGI: 8392.
+# FPM_WS_CHILDREN=<n>: además, un pool propio (puerto 8393) con <n> procesos solo para /centrifugo/*; el resto de la app
+# queda en el pool de FPM_CHILDREN.
 # SCENARIO=nat (en vez del ataque): CLIENTS usuarios legítimos tras UNA misma IP conectan a la vez y reconectan tras reiniciar Centrifugo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,14 +36,67 @@ unset($c["http_server"]["tls_external"]);
 file_put_contents($f, json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));'
 
 V="$WS_VAR_DIR"
+FPM_PORT=8392
+if [ -n "${FPM_BIN:-}" ]; then PASS=deploy/nginx/app-fastcgi.snippet; else PASS=deploy/nginx/app-proxy.snippet; fi
 sed -e "s#@RATE@#$RATE#; s#@BURST@#$BURST#; s#@CONN@#$CONN#; s#@WSS_PORT@#$WS_PORT#; s#@APP_PORT@#$APP_PORT#" \
     -e "s#@PHP_PORT@#$PHP_PORT#; s#@CENTRIFUGO_PORT@#$CENTRIFUGO_PORT#; s#@CERT@#$V/tls/cert.pem#; s#@KEY@#$V/tls/key.pem#" \
-    deploy/nginx/exhaust-websocket.conf.template > "$V/site.conf"
+    deploy/nginx/exhaust-websocket.conf.template > "$V/site.conf.1"
+FPM_WS_PORT=8393
+if [ -n "${FPM_WS_CHILDREN:-}" ]; then sed "s#@FPM_PORT@#@FPM_WS_PORT@#" "$PASS" > "$V/ws.snippet"; else cp "$PASS" "$V/ws.snippet"; fi
+php -r '$c = file_get_contents($argv[1]); $c = str_replace("@APP_PASS@", rtrim(file_get_contents($argv[2])), $c); $c = str_replace("@WS_PASS@", rtrim(file_get_contents($argv[3])), $c); file_put_contents($argv[4], $c);' "$V/site.conf.1" "$PASS" "$V/ws.snippet" "$V/site.conf"
+sed -i "s#@PHP_PORT@#$PHP_PORT#g; s#@FPM_PORT@#$FPM_PORT#g; s#@FPM_WS_PORT@#$FPM_WS_PORT#g; s#@DOCROOT@#$PWD/demo/public#g" "$V/site.conf"
 [ -z "${NO_LIMITS:-}" ] || sed -i '/# LIMIT$/d' "$V/site.conf"
 sed -e "s#@VAR@#$V#g; s#@CONF@#$V/site.conf#" tests/nginx.conf.main.template > "$V/nginx.conf"
 "$NGINX_BIN" -t -p "$V/nginx-tmp" -e "$V/log/nginx-error.log" -c "$V/nginx.conf"
 
-PHP_CLI_SERVER_WORKERS=16 php -S "localhost:$PHP_PORT" demo/router.php >"$V/log/php.log" 2>&1 &
+if [ -n "${FPM_BIN:-}" ]; then
+  FPM_CHILDREN="${FPM_CHILDREN:-8}"
+  cat > "$V/php.ini" <<INI
+extension_dir = ${FPM_EXT_DIR:-/usr/lib/php/20240924}
+extension = pdo
+extension = mysqlnd
+extension = pdo_mysql
+extension = mbstring
+extension = ctype
+extension = curl
+extension = fileinfo
+extension = iconv
+extension = tokenizer
+extension = phar
+zend_extension = opcache
+opcache.enable = 1
+opcache.validate_timestamps = 0
+date.timezone = UTC
+session.save_path = $V/sessions
+INI
+  cat > "$V/php-fpm.conf" <<CONF
+[global]
+pid = $V/php-fpm.pid
+error_log = $V/log/php-fpm.log
+daemonize = no
+[www]
+listen = 127.0.0.1:$FPM_PORT
+pm = static
+pm.max_children = $FPM_CHILDREN
+clear_env = no
+catch_workers_output = yes
+request_terminate_timeout = 30s
+CONF
+  if [ -n "${FPM_WS_CHILDREN:-}" ]; then
+    cat >> "$V/php-fpm.conf" <<CONF
+[ws]
+listen = 127.0.0.1:$FPM_WS_PORT
+pm = static
+pm.max_children = $FPM_WS_CHILDREN
+clear_env = no
+catch_workers_output = yes
+request_terminate_timeout = 30s
+CONF
+  fi
+  "$FPM_BIN" -n -c "$V/php.ini" -y "$V/php-fpm.conf" -F >"$V/log/php.log" 2>&1 &
+else
+  PHP_CLI_SERVER_WORKERS=16 php -S "localhost:$PHP_PORT" demo/router.php >"$V/log/php.log" 2>&1 &
+fi
 PHP_PID=$!
 "$NGINX_BIN" -p "$V/nginx-tmp" -e "$V/log/nginx-error.log" -c "$V/nginx.conf" -g 'daemon off;' &
 NGINX_PID=$!
