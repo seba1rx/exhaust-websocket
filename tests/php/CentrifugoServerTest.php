@@ -50,7 +50,7 @@ final class CentrifugoServerTest extends TestCase
 <?php
 $body = file_get_contents('php://input');
 header('Content-Type: application/json');
-if (($_SERVER['HTTP_X_API_KEY'] ?? '') !== 'clave-de-prueba' || $_SERVER['REQUEST_URI'] !== '/api/info' || $body !== '{}') {
+if (($_SERVER['HTTP_X_API_KEY'] ?? '') !== 'clave-de-prueba-api' || $_SERVER['REQUEST_URI'] !== '/api/info' || $body !== '{}') {
     http_response_code(400);
     echo 'Bad Request';
     return;
@@ -58,7 +58,7 @@ if (($_SERVER['HTTP_X_API_KEY'] ?? '') !== 'clave-de-prueba' || $_SERVER['REQUES
 echo json_encode(['result' => ['nodes' => [['num_clients' => 3], ['num_clients' => 4]]]]);
 PHP);
 
-        $this->assertSame(['nodes' => 2, 'clients' => 7], (new CentrifugoServer("http://127.0.0.1:{$port}", 'clave-de-prueba'))->info());
+        $this->assertSame(['nodes' => 2, 'clients' => 7], (new CentrifugoServer("http://127.0.0.1:{$port}", 'clave-de-prueba-api'))->info());
     }
 
     /** Un Centrifugo congelado acepta la conexión y no contesta: la comprobación de salud debe rendirse pronto. */
@@ -68,10 +68,30 @@ PHP);
         $started = microtime(true);
 
         try {
-            (new CentrifugoServer("http://127.0.0.1:{$port}", 'clave-de-prueba'))->info(0.3);
+            (new CentrifugoServer("http://127.0.0.1:{$port}", 'clave-de-prueba-api'))->info(0.3);
             $this->fail('Expected ServerUnavailable');
         } catch (ServerUnavailable) {
             $this->assertLessThan(1.5, microtime(true) - $started, 'no debe esperar los 3 s generales');
+        }
+    }
+    public function testItRefusesAClearTextRemoteUrlAndAWeakKey(): void
+    {
+        foreach (['http://centrifugo.example:8444', 'ftp://127.0.0.1', '127.0.0.1:8444', 'http://'] as $url) {
+            try {
+                new CentrifugoServer($url, 'clave-de-prueba-api');
+                $this->fail("se aceptó {$url}");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        new CentrifugoServer('http://127.0.0.1:8444', 'corta');
+    }
+
+    public function testItAcceptsLoopbackOverHttpAndAnyHostOverHttps(): void
+    {
+        foreach (['http://localhost:8444', 'http://127.0.0.1:8444', 'http://[::1]:8444', 'https://centrifugo.example'] as $url) {
+            $this->assertInstanceOf(CentrifugoServer::class, new CentrifugoServer($url, 'clave-de-prueba-api'));
         }
     }
     public function testAnUnreachableServerThrowsWithoutLeakingTheKeyOrTheData(): void

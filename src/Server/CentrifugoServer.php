@@ -20,6 +20,19 @@ final class CentrifugoServer implements Server
         #[\SensitiveParameter] private readonly string $apiKey,
         private readonly int $timeout = 3,
     ) {
+        $parts = parse_url($baseUrl);
+        $scheme = $parts['scheme'] ?? '';
+        $host = trim($parts['host'] ?? '', '[]');
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            throw new \InvalidArgumentException('The Centrifugo API url must be http(s)://host:port.');
+        }
+        // la clave de la API viaja en cada llamada: sin TLS solo se acepta hacia esta misma máquina
+        if ($scheme === 'http' && !in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+            throw new \InvalidArgumentException('The Centrifugo API key would travel in clear text: use https or a loopback host.');
+        }
+        if (strlen($apiKey) < 16) {
+            throw new \InvalidArgumentException('The Centrifugo API key must have at least 16 characters.');
+        }
     }
 
     /** {@inheritDoc} */

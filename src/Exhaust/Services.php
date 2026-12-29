@@ -84,6 +84,9 @@ final readonly class Services
         $tickets = new HmacTicketIssuer($config['ticket_key'], $config['ticket_ttl'] ?? 30);
         $leases = new PdoLeaseStore($pdo, $prefix);
         $calls = new PdoCallStore($pdo, $prefix);
+        if (strlen($config['proxy_secret']) < 16) {
+            throw new \InvalidArgumentException('The proxy secret must have at least 16 characters.');
+        }
         $server = new CentrifugoServer($config['centrifugo_url'], $config['api_key']);
         $callTtl = $config['call_ttl'] ?? 5;
         $refresh = $config['refresh_seconds'] ?? 60;
