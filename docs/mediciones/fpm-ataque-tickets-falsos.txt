@@ -1,0 +1,48 @@
+### children=2 con límites
+2) ataque de 9.1 s: respuestas de nginx/Centrifugo {"101":539,"503":2461}
+   llegaron a Centrifugo y contestó: 539 · pedidos de connect que llegaron a PHP: 559
+   /connect en el puerto de la app: {"200":559} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 39/39 ok, p50 94 ms, p95 201 ms, máx 228 ms
+   usuario legítimo durante el ataque: 20/20 conectan, p50 194 ms, máx 487 ms
+### children=2 NO_LIMITS=1
+2) ataque de 11.4 s: respuestas de nginx/Centrifugo {"101":3000}
+   llegaron a Centrifugo y contestó: 3000 · pedidos de connect que llegaron a PHP: 3023
+   /connect en el puerto de la app: {"200":3023} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 48/48 ok, p50 102 ms, p95 174 ms, máx 234 ms
+   usuario legítimo durante el ataque: 23/23 conectan, p50 285 ms, máx 385 ms
+### children=4 con límites
+2) ataque de 14.7 s: respuestas de nginx/Centrifugo {"101":823,"503":2177}
+   llegaron a Centrifugo y contestó: 823 · pedidos de connect que llegaron a PHP: 847
+   /connect en el puerto de la app: {"200":847} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 46/46 ok, p50 188 ms, p95 305 ms, máx 366 ms
+   usuario legítimo durante el ataque: 24/24 conectan, p50 390 ms, máx 631 ms
+### children=4 NO_LIMITS=1
+2) ataque de 17.0 s: respuestas de nginx/Centrifugo {"101":3000}
+   llegaron a Centrifugo y contestó: 3000 · pedidos de connect que llegaron a PHP: 3026
+   /connect en el puerto de la app: {"200":3026} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 55/55 ok, p50 185 ms, p95 290 ms, máx 374 ms
+   usuario legítimo durante el ataque: 26/26 conectan, p50 435 ms, máx 728 ms
+### children=8 con límites
+2) ataque de 9.4 s: respuestas de nginx/Centrifugo {"101":563,"503":2437}
+   llegaron a Centrifugo y contestó: 563 · pedidos de connect que llegaron a PHP: 583
+   /connect en el puerto de la app: {"200":583} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 39/39 ok, p50 103 ms, p95 210 ms, máx 238 ms
+   usuario legítimo durante el ataque: 20/20 conectan, p50 221 ms, máx 525 ms
+### children=8 NO_LIMITS=1
+2) ataque de 11.7 s: respuestas de nginx/Centrifugo {"101":3000}
+   llegaron a Centrifugo y contestó: 3000 · pedidos de connect que llegaron a PHP: 3024
+   /connect en el puerto de la app: {"200":3024} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 48/48 ok, p50 112 ms, p95 191 ms, máx 228 ms
+   usuario legítimo durante el ataque: 24/24 conectan, p50 250 ms, máx 424 ms
+### children=16 con límites
+2) ataque de 22.4 s: respuestas de nginx/Centrifugo {"101":1185,"503":1815}
+   llegaron a Centrifugo y contestó: 1185 · pedidos de connect que llegaron a PHP: 1213
+   /connect en el puerto de la app: {"200":1213} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 53/53 ok, p50 242 ms, p95 470 ms, máx 550 ms
+   usuario legítimo durante el ataque: 28/28 conectan, p50 531 ms, máx 1027 ms
+### children=16 NO_LIMITS=1
+2) ataque de 14.1 s: respuestas de nginx/Centrifugo {"101":3000}
+   llegaron a Centrifugo y contestó: 3000 · pedidos de connect que llegaron a PHP: 3026
+   /connect en el puerto de la app: {"200":3026} (200 lo atendió PHP; 502/504 no dio abasto)
+   /health durante el ataque: 52/52 ok, p50 119 ms, p95 244 ms, máx 334 ms
+   usuario legítimo durante el ataque: 26/26 conectan, p50 316 ms, máx 494 ms

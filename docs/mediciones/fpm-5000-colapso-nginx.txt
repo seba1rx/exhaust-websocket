@@ -1,0 +1,18 @@
+# 5.000 clientes sobre nginx + php-fpm (16 procesos, un pool): pedidos que vio nginx (conteo por ruta y estado), corrida parada a los 12 min
+  93431 8390 /websocket/ticket 504
+  39890 8390 /websocket/ticket 200
+  35997 8743 /connection/websocket 101
+  30249 8390 /centrifugo/connect 499
+  26721 8390 /centrifugo/refresh 499
+   5236 8390 /centrifugo/connect 200
+   5000 8390 /login 200
+   2715 8390 /websocket/ticket 499
+   2596 8390 /centrifugo/refresh 200
+   1411 8743 /connection/websocket 502
+    974 8390 /websocket/ticket 502
+    105 8743 /connection/websocket 499
+     84 8390 /health 200
+     38 8390 /health 499
+     34 8390 /centrifugo/connect 504
+     20 8390 /health 504
+      1 8390 /health 502

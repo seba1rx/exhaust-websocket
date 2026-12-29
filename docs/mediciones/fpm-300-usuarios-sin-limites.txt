@@ -1,0 +1,25 @@
+### fpm children=1
+300 usuarios tras una IP · límites: ninguno
+conexión simultánea: 300/300 en 5.7 s · conectados a los 2 s: 74, 5 s: 265 · nginx: {"101":4}
+reinicio de Centrifugo (con 300 conectados antes): 297/300 en 5.4 s · conectados a los 2 s: 90, 5 s: 270 · nginx: {"101":2,"502":4}
+0
+### fpm children=2
+300 usuarios tras una IP · límites: ninguno
+conexión simultánea: 300/300 en 6.5 s · conectados a los 2 s: 1, 5 s: 190 · nginx: {"101":6}
+reinicio de Centrifugo (con 300 conectados antes): 297/300 en 4.3 s · conectados a los 2 s: 135 · nginx: {"101":4,"502":24}
+0
+### fpm children=4
+300 usuarios tras una IP · límites: ninguno
+conexión simultánea: 300/300 en 3.7 s · conectados a los 2 s: 1 · nginx: {"101":2}
+reinicio de Centrifugo (con 300 conectados antes): 297/300 en 3.8 s · conectados a los 2 s: 123 · nginx: {"101":2,"502":42}
+0
+### fpm children=8
+300 usuarios tras una IP · límites: ninguno
+conexión simultánea: 300/300 en 3.4 s · conectados a los 2 s: 108 · nginx: {"101":6}
+reinicio de Centrifugo (con 300 conectados antes): 297/300 en 4.1 s · conectados a los 2 s: 42 · nginx: {"101":1,"502":38}
+0
+### fpm children=16
+300 usuarios tras una IP · límites: ninguno
+conexión simultánea: 300/300 en 2.7 s · conectados a los 2 s: 149 · nginx: {}
+reinicio de Centrifugo (con 300 conectados antes): 297/300 en 3.4 s · conectados a los 2 s: 91 · nginx: {"101":4,"502":3}
+0

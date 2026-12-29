@@ -1,0 +1,30 @@
+### FPM_CHILDREN=1
+concurrencia   10:   61 connect/s · aceptados 627 · estados {"200":627} · latencia p50 150 ms, p95 267 ms, máx 454 ms · /health 39/39 p50 151 ms máx 410 ms {}
+concurrencia  200:   64 connect/s · aceptados 803 · estados {"200":803} · latencia p50 2861 ms, p95 3976 ms, máx 4215 ms · /health 4/4 p50 2844 ms máx 4197 ms {}
+concurrencia 1000:   65 connect/s · aceptados 974 · estados {"200":974,"504":650} · latencia p50 7810 ms, p95 14748 ms, máx 15252 ms · /health 1/2 p50 2789 ms máx 2789 ms {"504":1}
+archivos de sesión que dejaron los pedidos: 46
+### FPM_CHILDREN=2
+concurrencia   10:   88 connect/s · aceptados 898 · estados {"200":898} · latencia p50 95 ms, p95 254 ms, máx 447 ms · /health 47/47 p50 89 ms máx 396 ms {}
+concurrencia  200:  128 connect/s · aceptados 1553 · estados {"200":1553} · latencia p50 1334 ms, p95 2130 ms, máx 2299 ms · /health 8/8 p50 1346 ms máx 2191 ms {}
+concurrencia 1000:  107 connect/s · aceptados 2092 · estados {"200":2092} · latencia p50 8383 ms, p95 9478 ms, máx 9576 ms · /health 2/2 p50 9294 ms máx 9294 ms {}
+archivos de sesión que dejaron los pedidos: 58
+### FPM_CHILDREN=4
+concurrencia   10:  150 connect/s · aceptados 1522 · estados {"200":1522} · latencia p50 57 ms, p95 116 ms, máx 290 ms · /health 65/65 p50 48 ms máx 154 ms {}
+concurrencia  200:  111 connect/s · aceptados 1233 · estados {"200":1233} · latencia p50 1779 ms, p95 2711 ms, máx 2895 ms · /health 6/6 p50 1913 ms máx 2679 ms {}
+concurrencia 1000:  130 connect/s · aceptados 2488 · estados {"200":2488} · latencia p50 6474 ms, p95 9529 ms, máx 9625 ms · /health 3/3 p50 6420 ms máx 9578 ms {}
+archivos de sesión que dejaron los pedidos: 75
+### FPM_CHILDREN=8
+concurrencia   10:  170 connect/s · aceptados 1717 · estados {"200":1717} · latencia p50 50 ms, p95 119 ms, máx 270 ms · /health 73/73 p50 27 ms máx 126 ms {}
+concurrencia  200:  189 connect/s · aceptados 2073 · estados {"200":2073} · latencia p50 989 ms, p95 1353 ms, máx 1540 ms · /health 10/10 p50 1094 ms máx 1359 ms {}
+concurrencia 1000:  175 connect/s · aceptados 2821 · estados {"200":2821} · latencia p50 5322 ms, p95 6097 ms, máx 6252 ms · /health 3/3 p50 5293 ms máx 5618 ms {}
+archivos de sesión que dejaron los pedidos: 87
+### FPM_CHILDREN=16
+concurrencia   10:  170 connect/s · aceptados 1715 · estados {"200":1715} · latencia p50 47 ms, p95 130 ms, máx 443 ms · /health 82/82 p50 12 ms máx 143 ms {}
+concurrencia  200:  224 connect/s · aceptados 2409 · estados {"200":2409} · latencia p50 802 ms, p95 1571 ms, máx 1760 ms · /health 12/12 p50 720 ms máx 1412 ms {}
+concurrencia 1000:  202 connect/s · aceptados 3131 · estados {"200":3131} · latencia p50 4669 ms, p95 5812 ms, máx 5985 ms · /health 3/3 p50 4673 ms máx 4924 ms {}
+archivos de sesión que dejaron los pedidos: 98
+### FPM_CHILDREN=4 FPM_WS_CHILDREN=4
+concurrencia   10:  125 connect/s · aceptados 1269 · estados {"200":1269} · latencia p50 67 ms, p95 159 ms, máx 343 ms · /health 89/89 p50 8 ms máx 42 ms {}
+concurrencia  200:   99 connect/s · aceptados 1139 · estados {"200":1139} · latencia p50 2070 ms, p95 2484 ms, máx 2663 ms · /health 89/89 p50 9 ms máx 68 ms {}
+concurrencia 1000:  109 connect/s · aceptados 2058 · estados {"200":2058} · latencia p50 8445 ms, p95 9386 ms, máx 9706 ms · /health 84/84 p50 11 ms máx 387 ms {}
+archivos de sesión que dejaron los pedidos: 263
