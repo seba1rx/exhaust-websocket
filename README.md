@@ -71,45 +71,116 @@ composer require seba1rx/exhaust-websocket:^0.1
 Los archivos del navegador están en `vendor/seba1rx/exhaust-websocket/assets/`: `exhaust-websocket.js` (cliente) y
 `exhaust-websocket-engeen.js` (puente, opcional). Cópialos a tu carpeta pública, tras `centrifuge.js`.
 
-## Empezar
+## Integrar
 
-Elige el camino:
+Hay tres caminos. Los pasos 1 a 3 son iguales para todos; después sigue el de tu app. Cada camino tiene un ejemplo que
+corre: `demo/` (exhaust, con puente engeen) y `docs/examples/plain-php/` (sin framework).
 
-1. **Tu app usa exhaust** → `docs/INTEGRACION.md`, paso a paso (servicios, rutas, login, tabs, recuperación de estado).
-   `demo/` es una app exhaust completa que sigue esa guía.
-2. **Tu app es PHP sin framework, o usa otro framework** → `docs/examples/plain-php/` (tres archivos, probados contra
-   MySQL real). El núcleo se usa así:
+### Pasos comunes
+
+**1. Instalar** (ver arriba) y tener un Centrifugo ≥ 6.10.5 (`bin/get-centrifugo.sh`).
+
+**2. Tablas en MySQL/MariaDB.** Con un prefijo (`ws_` por defecto: letras minúsculas, dígitos y `_`):
+
+- exhaust: `php console websocket:table --prefix=ws_` y `php console migrate`.
+- Otro sistema: ejecuta cada sentencia de `ExhaustWebsocket\Pdo\Schema::create('ws_')` con tu herramienta de
+  migraciones (son `CREATE TABLE IF NOT EXISTS`; `Schema::drop('ws_')` las borra).
+
+**3. Configuración de Centrifugo.** Necesitas tres secretos que **no** van en el código ni en la línea de comandos:
+`api_key` y `proxy_secret` (mínimo 16 caracteres; son los que comparten Centrifugo y PHP) y `ticket_key` (mínimo 32
+bytes; solo lo usa PHP para firmar tickets). Genera `centrifugo.json` con los proxies, los orígenes exactos y el log
+seguro:
+
+- exhaust: `php console websocket:config --secrets=/ruta/secrets.json --app-url=http://127.0.0.1:8090 --origins=https://app.example.com --cert=… --key=… --out=/ruta/centrifugo.json`
+  (`secrets.json` lleva `api_key` y `proxy_secret`; el archivo se crea con permisos 0600).
+- Otro sistema: `file_put_contents($ruta, json_encode(CentrifugoConfig::build(['app_url' => 'http://127.0.0.1:8090',
+  'origins' => ['https://app.example.com'], 'api_key' => $a, 'proxy_secret' => $p, 'tls' => ['cert' => …, 'key' => …]])))`
+  y luego `chmod 600`.
+- Comprueba con `centrifugo checkconfig -c centrifugo.json`. Sin `tls`, Centrifugo habla HTTP plano: ponle delante nginx
+  con TLS (plantilla en `deploy/nginx/`; guía en `docs/DESPLIEGUE.md`). Arráncalo con systemd (`deploy/systemd/`).
+- El puerto interno (8444) queda solo en loopback. `app_url` es donde Centrifugo llama a tu PHP.
+
+### Camino A: una app exhaust
+
+Guía completa con ejemplos de cada paso: `docs/INTEGRACION.md`. Resumen:
+
+1. **Servicios** en el arranque, con el tenant sacado de la sesión autenticada:
+   ```php
+   Tenant::resolveUsing(static fn (): ?string => $_SESSION['app_tenant'] ?? null);
+   Websocket::use(Services::create([
+       'centrifugo_url' => 'http://127.0.0.1:8444', 'api_key' => $k, 'ticket_key' => $t, 'proxy_secret' => $p,
+   ], $pdo, $rpc));   // $pdo: tu conexión (ERRMODE_EXCEPTION) o una función que la abre al primer uso
+   ```
+2. **Rutas:** `Routes::register($routes, ['csrf', 'credentials:ExhaustWebsocket\Exhaust\CredentialVersionResolver']);`
+   crea `POST /websocket/ticket` y `POST /centrifugo/{connect,refresh,rpc}`. Las rutas tuyas que leen estado en vivo
+   llevan también `credentials` (un dispositivo reemplazado recibe 401).
+3. **No abras la sesión en `/centrifugo/*`:** declara `'request' => ['api_prefixes' => ['centrifugo']]` y abre la sesión
+   solo si `\Exhaust\App::usesSession($app->request)` (si no, cada intento falso crea un archivo de sesión).
+4. **Login y logout:** tras el login de tu app, `Session::begin($deviceId)` (expulsa al dispositivo anterior); al salir,
+   `Session::end()`.
+5. **Mantenimiento:** agrega `MaintainCommand`, `TableCommand`, `ConfigCommand` y `Websocket::schedule(...)` a tu consola, y
+   `schedule:run` en el cron cada minuto (o el temporizador de systemd).
+6. **Publicar y RPC:** `Websocket::services()->publisher->publish(Channels::user($who), [...])` y `flush()` después de
+   confirmar tu transacción. Registra los métodos que el navegador puede llamar en el `RpcRegistry`.
+7. **Cliente** (abajo) y, si quieres, `/ready` con `Websocket::health()` y métricas con `websocket:metrics`.
+
+### Camino B: exhaust con engeen.js (toast, log y texto)
+
+Sigue el camino A y agrega el puente. En PHP, construye el aviso con `Push` y publícalo como cualquier otro:
 
 ```php
-$ws = websocketServices(['api_key' => $a, 'ticket_key' => $t, 'proxy_secret' => $p], $pdo);   // bootstrap.php
-
-// 1. tras el login de TU app:
-$version = $ws['access']->login(new Identity($tenant, $user), $deviceId)->version;   // guárdala en tu sesión
-
-// 2. POST /websocket/ticket (con tu sesión y tu CSRF):
-$ticket = $ws['tickets']->issue($who, $tabId, $deviceId, $version);
-
-// 3. POST /centrifugo/{connect,refresh,rpc}: la ruta que llama Centrifugo, con el secreto compartido
-[$status, $json] = handleCentrifugo($ws, $action, $_SERVER['HTTP_X_PROXY_SECRET'] ?? null, file_get_contents('php://input'));
-
-// 4. publicar (después de confirmar tu transacción):
-$ws['publisher']->publish(Channels::tenant($tenant), ['type' => 'notice', 'text' => 'Hola']);
-$ws['publisher']->flush();
+use ExhaustWebsocket\Engeen\Push;
+$publisher->publish(Channels::user($who), Push::new()->toast('success', 'Listo', 4000)->log('info', 'Importación terminada')->text('estado', 'Terminado')->toArray());
 ```
 
-3. **Quieres mostrar toasts con engeen.js** → `ExhaustWebsocket\Engeen\Push` en PHP y `bridgeEngeen()` en el navegador (ver `llms.txt`).
+En el navegador, carga los scripts en este orden y conecta el puente:
 
-Las tablas se crean con `ExhaustWebsocket\Pdo\Schema::create($prefix)` (lista de sentencias SQL) o, en exhaust, con
-`websocket:table`. Hay que vaciar la cola periódicamente: `Housekeeping`/`websocket:maintain` cada minuto (cron o el
-temporizador de systemd de `deploy/systemd/`).
+```html
+<script src="/centrifuge.js"></script>
+<script src="/exhaust-websocket.js"></script>
+<script src="/exhaust-websocket-engeen.js"></script>
+<script src="/engeen.js"></script>   <!-- con su driver de diálogos registrado -->
+<script>
+  ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept: (c) => c.startsWith('user:'), htmlTargets: ['estado'] });
+</script>
+```
 
-### Configurar Centrifugo
+Solo se ejecutan `toast`, `log` y `html`; todo lo demás (`script`, `dialog`, `includeScript`…) se descarta. Los textos
+se tratan como **texto**, no como HTML: manda texto plano y no lo escapes en PHP. `htmlTargets` lista los ids que `html`
+puede escribir (por defecto ninguno). Detalle en `docs/INTEGRACION.md`, sección 8.
 
-`ExhaustWebsocket\Server\CentrifugoConfig::build([...])` devuelve el contenido de `centrifugo.json` con los proxies,
-los orígenes exactos y el nivel de log seguros; en exhaust, `websocket:config` lo escribe con permisos 0600. Compruébalo con
-`centrifugo checkconfig -c centrifugo.json`.
+### Camino C: cualquier otro sistema PHP (framework propio, Laravel, Symfony, PHP puro)
 
-### Cliente en el navegador
+El núcleo solo necesita PHP, PDO y que tú le digas quién es el usuario. Copia `docs/examples/plain-php/`
+(`bootstrap.php`, `centrifugo.php`, `app.php`, `maintain.php`) y adáptalo:
+
+1. **Servicios:** `$ws = websocketServices(['api_key' => $a, 'ticket_key' => $t, 'proxy_secret' => $p], $pdo);`. Guarda
+   `$ws` donde tu app guarde servicios (contenedor, estático…).
+2. **Login:** cuando tu login tenga éxito, `$version = $ws['access']->login(new Identity($tenant, $user), $deviceId)->version;`
+   y guarda `$version` y `$deviceId` en tu sesión. `$tenant` y `$user` salen de tu autenticación, **nunca** del navegador.
+   Los ids son letras, dígitos y guiones. Al salir: `$ws['access']->logout($who, $version)`.
+3. **Ruta del ticket** (`POST /websocket/ticket`, con tu sesión y tu CSRF): `app.php::websocketTicket()` devuelve
+   `[estado, cuerpo]`; responde 401 si otro dispositivo tomó la credencial. Limita la ruta por usuario.
+4. **Rutas de Centrifugo** (`POST /centrifugo/connect`, `/refresh`, `/rpc`): llama a `handleCentrifugo()` con el último
+   tramo de la ruta, la cabecera `X-Proxy-Secret` y el cuerpo crudo. **Sin sesión, sin cookies, sin CSRF**: el secreto
+   compartido es la autenticación (`hash_equals`). Si tu app guarda un «tenant actual» global, pásalo a `ProxyHandler` con
+   el argumento `tenantRunner`.
+5. **Publicar:** `$ws['publisher']->publish(Channels::tenant($t), ['type' => 'notice', 'text' => '…']);` y
+   `$ws['publisher']->flush();` después de confirmar la transacción. Una caída de Centrifugo solo deja el mensaje en cola.
+6. **RPC del navegador:** `(new RpcRegistry())->register('nombre', fn (RpcContext $c, array $data) => [...])`. Usa
+   `$c->who` (identidad verificada); ignora cualquier tenant o usuario que venga en `$data`.
+7. **Mantenimiento cada minuto** (cron o systemd): `$ws['housekeeping']->run();` (reintenta la cola y borra lo vencido).
+8. **Ruta de recuperación de estado** (opcional): un endpoint tuyo que devuelve el estado actual filtrado por tu sesión;
+   se usa en `recover` del cliente.
+9. **nginx delante** con TLS y límites por IP, y el puerto 8444 sin publicar (`docs/DESPLIEGUE.md`).
+
+Con otro framework, `handleCentrifugo()` se convierte en una acción de controlador y `websocketTicket()` en otra; la
+lógica no cambia. Si no usas MySQL, implementa las interfaces de `src/Contracts/` (`LeaseStore`, `CallStore`, `Outbox`,
+`UsedTickets`) y `TabRegistry` con tu almacén.
+
+### Cliente en el navegador (todos los caminos)
+
+Copia `assets/exhaust-websocket.js` (y, si usas engeen, `exhaust-websocket-engeen.js`) después de `centrifuge.js`:
 
 ```js
 const ws = new ExhaustWebsocket({
@@ -117,11 +188,15 @@ const ws = new ExhaustWebsocket({
   ticketUrl: '/websocket/ticket',
   headers: () => ({ 'X-CSRF-Token': csrf }),                      // lo que pida tu app
   methods: { 'tab.state': () => ({ title: document.title }) },    // lo único que PHP puede llamar en este tab
-  recover: async () => (await fetch('/estado')).json(),           // estado por HTTP tras reconectar
+  recover: async () => (await fetch('/estado')).json(),           // estado por HTTP tras reconectar (opcional)
 });
-ws.addEventListener('publication', (e) => console.log(e.detail.data));
+ws.addEventListener('publication', (e) => console.log(e.detail.channel, e.detail.data));
+ws.addEventListener('unauthorized', () => { /* sesión terminada o reemplazada: no reintenta */ });
 await ws.start();
 ```
+
+El cliente pide un ticket nuevo en cada intento, descarta avisos repetidos y no ejecuta nada que no esté en `methods`.
+Todo dato de un canal es no confiable: ponlo en el DOM con `textContent`, no como HTML.
 
 ## Cuánta carga aguanta
 
