@@ -175,8 +175,8 @@ que solo protegen el puerto `wss`):
   saturan ni 1 proceso: con 5.000 sí, y no se midió.
 - **Las rutas `/centrifugo/*` no deben abrir sesión.** Con la demo abriéndola en todas las rutas, cada `connect`, también con un
   ticket falso, dejaba un archivo de sesión (1.141 archivos tras 6 s de carga). El proxy no usa `$_SESSION` (la identidad sale
-  del ticket o de la conexión): salte la sesión para esa ruta en el arranque de su app, como hace ahora `demo/bootstrap.php`
-  (16 archivos tras la misma carga, solo los de `/health`).
+  del ticket o de la conexión): no la abra para esa ruta (`request.api_prefixes` y `App::usesSession()`, ver
+  `docs/INTEGRACION.md`; así lo hace ahora `demo/bootstrap.php`: 16–24 archivos tras la misma carga, solo los de `/health`).
 - Aviso de configuración: sin una carpeta de sesiones escribible, `session_start()` fallaba en ~1 % de los pedidos con un error
   fatal al limpiar la carpeta. `php-fpm` de Debian usa `/var/lib/php/sessions`; configure `session.save_path` si usa otra.
 
