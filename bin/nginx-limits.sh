@@ -26,84 +26,13 @@ mkdir -p "$WS_VAR_DIR/log" "$WS_VAR_DIR/nginx-tmp"
 php demo/bin/db.php migrate
 php demo/bin/db.php reset
 
-# Centrifugo sin TLS (lo pone nginx) en su propio puerto; el origen sigue siendo el de la app
-php -r '
-$f = getenv("WS_VAR_DIR") . "/centrifugo.json";
-$c = json_decode(file_get_contents($f), true);
-$c["http_server"]["port"] = (int) getenv("CENTRIFUGO_PORT");
-$c["http_server"]["tls"] = ["enabled" => false];
-unset($c["http_server"]["tls_external"]);
-file_put_contents($f, json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));'
-
+source bin/lib/nginx-stack.sh
+nginx_stack_up
 V="$WS_VAR_DIR"
-FPM_PORT=8392
-if [ -n "${FPM_BIN:-}" ]; then PASS=deploy/nginx/app-fastcgi.snippet; else PASS=deploy/nginx/app-proxy.snippet; fi
-sed -e "s#@RATE@#$RATE#; s#@BURST@#$BURST#; s#@CONN@#$CONN#; s#@WSS_PORT@#$WS_PORT#; s#@APP_PORT@#$APP_PORT#" \
-    -e "s#@PHP_PORT@#$PHP_PORT#; s#@CENTRIFUGO_PORT@#$CENTRIFUGO_PORT#; s#@CERT@#$V/tls/cert.pem#; s#@KEY@#$V/tls/key.pem#" \
-    deploy/nginx/exhaust-websocket.conf.template > "$V/site.conf.1"
-FPM_WS_PORT=8393
-if [ -n "${FPM_WS_CHILDREN:-}" ]; then sed "s#@FPM_PORT@#@FPM_WS_PORT@#" "$PASS" > "$V/ws.snippet"; else cp "$PASS" "$V/ws.snippet"; fi
-php -r '$c = file_get_contents($argv[1]); $c = str_replace("@APP_PASS@", rtrim(file_get_contents($argv[2])), $c); $c = str_replace("@WS_PASS@", rtrim(file_get_contents($argv[3])), $c); file_put_contents($argv[4], $c);' "$V/site.conf.1" "$PASS" "$V/ws.snippet" "$V/site.conf"
-sed -i "s#@PHP_PORT@#$PHP_PORT#g; s#@FPM_PORT@#$FPM_PORT#g; s#@FPM_WS_PORT@#$FPM_WS_PORT#g; s#@DOCROOT@#$PWD/demo/public#g" "$V/site.conf"
-[ -z "${NO_LIMITS:-}" ] || sed -i '/# LIMIT$/d' "$V/site.conf"
-sed -e "s#@VAR@#$V#g; s#@CONF@#$V/site.conf#" tests/nginx.conf.main.template > "$V/nginx.conf"
-"$NGINX_BIN" -t -p "$V/nginx-tmp" -e "$V/log/nginx-error.log" -c "$V/nginx.conf"
-
-if [ -n "${FPM_BIN:-}" ]; then
-  FPM_CHILDREN="${FPM_CHILDREN:-8}"
-  cat > "$V/php.ini" <<INI
-extension_dir = ${FPM_EXT_DIR:-/usr/lib/php/20240924}
-extension = pdo
-extension = mysqlnd
-extension = pdo_mysql
-extension = mbstring
-extension = ctype
-extension = curl
-extension = fileinfo
-extension = iconv
-extension = tokenizer
-extension = phar
-zend_extension = opcache
-opcache.enable = 1
-opcache.validate_timestamps = 0
-date.timezone = UTC
-session.save_path = $V/sessions
-INI
-  cat > "$V/php-fpm.conf" <<CONF
-[global]
-pid = $V/php-fpm.pid
-error_log = $V/log/php-fpm.log
-daemonize = no
-[www]
-listen = 127.0.0.1:$FPM_PORT
-pm = static
-pm.max_children = $FPM_CHILDREN
-clear_env = no
-catch_workers_output = yes
-request_terminate_timeout = 30s
-CONF
-  if [ -n "${FPM_WS_CHILDREN:-}" ]; then
-    cat >> "$V/php-fpm.conf" <<CONF
-[ws]
-listen = 127.0.0.1:$FPM_WS_PORT
-pm = static
-pm.max_children = $FPM_WS_CHILDREN
-clear_env = no
-catch_workers_output = yes
-request_terminate_timeout = 30s
-CONF
-  fi
-  "$FPM_BIN" -n -c "$V/php.ini" -y "$V/php-fpm.conf" -F >"$V/log/php.log" 2>&1 &
-else
-  PHP_CLI_SERVER_WORKERS=16 php -S "localhost:$PHP_PORT" demo/router.php >"$V/log/php.log" 2>&1 &
-fi
-PHP_PID=$!
-"$NGINX_BIN" -p "$V/nginx-tmp" -e "$V/log/nginx-error.log" -c "$V/nginx.conf" -g 'daemon off;' &
-NGINX_PID=$!
 "$WS_CENTRIFUGO_BIN" -c "$V/centrifugo.json" >"$V/log/centrifugo.log" 2>&1 &
 CENTRIFUGO_PID=$!
 echo "$CENTRIFUGO_PID" > "$V/centrifugo.pid"
-cleanup() { kill "$CENTRIFUGO_PID" "$NGINX_PID" 2>/dev/null || true; pkill -P "$PHP_PID" 2>/dev/null || true; kill "$PHP_PID" 2>/dev/null || true; }
+cleanup() { kill "$CENTRIFUGO_PID" 2>/dev/null || true; nginx_stack_down; }
 trap cleanup EXIT
 for _ in $(seq 50); do curl -fs "http://localhost:$APP_PORT/health" >/dev/null 2>&1 && break; sleep 0.2; done
 for _ in $(seq 50); do curl -fs "http://127.0.0.1:$WS_INTERNAL_PORT/health" >/dev/null 2>&1 && break; sleep 0.2; done

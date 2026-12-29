@@ -1,7 +1,9 @@
 worker_processes 2;
 pid @VAR@/nginx.pid;
 error_log @VAR@/log/nginx-error.log warn;
-events { worker_connections 4096; }
+# cada websocket usa dos conexiones en nginx (la del navegador y la de Centrifugo): 5.000 clientes = 10.000
+worker_rlimit_nofile 200000;
+events { worker_connections 40000; }
 http {
     access_log @VAR@/log/nginx-access.log;
     log_format ws '$server_port $remote_addr "$request" $status';
