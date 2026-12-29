@@ -8,11 +8,26 @@ namespace ExhaustWebsocket\Pdo;
 final class Schema
 {
     /**
+     * El prefijo se interpola en el SQL: solo minúsculas, dígitos y `_`, empezando por letra (máx. 31).
+     *
+     * @param string $prefix Prefijo de las tablas.
+     * @return void
+     * @throws \InvalidArgumentException Si no cumple.
+     */
+    public static function checkPrefix(string $prefix): void
+    {
+        if (preg_match('/^[a-z][a-z0-9_]{0,30}$/D', $prefix) !== 1) {
+            throw new \InvalidArgumentException('The table prefix must be lowercase letters, digits and _, starting with a letter (max 31).');
+        }
+    }
+
+    /**
      * @param string $prefix Prefijo de las tablas.
      * @return list<string> Sentencias `CREATE TABLE IF NOT EXISTS`, en orden.
      */
     public static function create(string $prefix = 'ws_'): array
     {
+        self::checkPrefix($prefix);
         return [
             "CREATE TABLE IF NOT EXISTS {$prefix}leases (
                 user_key VARCHAR(130) NOT NULL PRIMARY KEY,
@@ -58,6 +73,7 @@ final class Schema
      */
     public static function drop(string $prefix = 'ws_'): array
     {
+        self::checkPrefix($prefix);
         return array_map(static fn (string $t): string => "DROP TABLE IF EXISTS {$prefix}{$t}", ['leases', 'calls', 'outbox', 'tabs', 'used_tickets']);
     }
 }

@@ -15,6 +15,7 @@ use ExhaustWebsocket\Maintenance\Housekeeping;
 use ExhaustWebsocket\Maintenance\Metrics;
 use ExhaustWebsocket\Outbox\Publisher;
 use ExhaustWebsocket\Pdo\PdoCallStore;
+use ExhaustWebsocket\Pdo\Schema;
 use ExhaustWebsocket\Pdo\PdoLeaseStore;
 use ExhaustWebsocket\Pdo\PdoOutbox;
 use ExhaustWebsocket\Proxy\ProxyHandler;
@@ -72,14 +73,25 @@ final readonly class Services
      * Arma los servicios con MySQL/MariaDB como almacén y `Tenant::run` para fijar el tenant en cada RPC.
      *
      * @param array{centrifugo_url: string, api_key: string, ticket_key: string, proxy_secret: string, ticket_ttl?: int, refresh_seconds?: int, call_ttl?: int, tab_grace_seconds?: int, table_prefix?: string} $config
-     * @param \PDO $pdo Conexión de la app (la misma de sus transacciones: el outbox es transaccional).
+     * @param \PDO|\Closure(): \PDO $pdo Conexión de la app (la misma de sus transacciones: el outbox es transaccional), o una
+     *        función que la entrega: se llama como mucho una vez y solo cuando algo toca la base, así un connect con un
+     *        ticket falso (que se rechaza por su firma) no abre ninguna conexión.
      * @param RpcRegistry|null $rpc Métodos RPC; vacío por defecto.
      * @param LoggerInterface $logger Registro.
      * @return self
      */
-    public static function create(array $config, \PDO $pdo, ?RpcRegistry $rpc = null, LoggerInterface $logger = new NullLogger()): self
+    public static function create(array $config, \PDO|\Closure $pdo, ?RpcRegistry $rpc = null, LoggerInterface $logger = new NullLogger()): self
     {
         $prefix = $config['table_prefix'] ?? 'ws_';
+        Schema::checkPrefix($prefix);
+        if ($pdo instanceof \Closure) {
+            // una sola conexión para todos los almacenes, abierta cuando alguno la necesite
+            $open = $pdo;
+            $shared = null;
+            $pdo = static function () use ($open, &$shared): \PDO {
+                return $shared ??= $open();
+            };
+        }
         $rpc ??= new RpcRegistry();
         $tickets = new HmacTicketIssuer($config['ticket_key'], $config['ticket_ttl'] ?? 30);
         $leases = new PdoLeaseStore($pdo, $prefix);

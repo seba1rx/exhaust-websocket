@@ -63,6 +63,6 @@ final class Wiring
             'proxy_secret' => $secrets['proxy_secret'],
             'refresh_seconds' => (int) (getenv('WS_REFRESH_SECONDS') ?: 60),
             'tab_grace_seconds' => (int) (getenv('WS_TAB_GRACE_SECONDS') ?: 3600),
-        ], self::pdo(), $rpc);
+        ], static fn (): \PDO => self::pdo(), $rpc);
     }
 }
