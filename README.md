@@ -64,7 +64,7 @@ npm install centrifuge@5.8.0
 Mientras el package no esté en Packagist, instálalo desde el repositorio:
 
 ```bash
-composer config repositories.exhaust-websocket vcs https://github.com/seba1rx/ExhaustWebsocket
+composer config repositories.exhaust-websocket vcs https://github.com/seba1rx/exhaust-websocket
 composer require seba1rx/exhaust-websocket:^1.0
 ```
 

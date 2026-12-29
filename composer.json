@@ -11,14 +11,14 @@
         "engeen",
         "realtime"
     ],
-    "homepage": "https://github.com/seba1rx/ExhaustWebsocket",
+    "homepage": "https://github.com/seba1rx/exhaust-websocket",
     "authors": [
         {
             "name": "Sebastián Basilio Arenas"
         }
     ],
     "support": {
-        "issues": "https://github.com/seba1rx/ExhaustWebsocket/issues"
+        "issues": "https://github.com/seba1rx/exhaust-websocket/issues"
     },
     "require": {
         "php": ">=8.4",

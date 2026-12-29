@@ -4,7 +4,7 @@
 
 PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MIT license · version 1.0.0 · MySQL/MariaDB for state (the only store today) · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0, exact) · Centrifugo >= 6.10.5. **The core does not depend on exhaust, engeen or tabmanager** (a test enforces it): only `src/Exhaust/` uses exhaust. Any PHP app can use it; the Exhaust integration is a convenience.
 
-Install: `composer require seba1rx/exhaust-websocket` and `npm install centrifuge@5.8.0`. Until it is on Packagist: `composer config repositories.exhaust-websocket vcs https://github.com/seba1rx/ExhaustWebsocket` then `composer require seba1rx/exhaust-websocket:^1.0`. Copy `vendor/seba1rx/exhaust-websocket/assets/*.js` to your public folder, after `centrifuge.js`.
+Install: `composer require seba1rx/exhaust-websocket` and `npm install centrifuge@5.8.0`. Until it is on Packagist: `composer config repositories.exhaust-websocket vcs https://github.com/seba1rx/exhaust-websocket` then `composer require seba1rx/exhaust-websocket:^1.0`. Copy `vendor/seba1rx/exhaust-websocket/assets/*.js` to your public folder, after `centrifuge.js`.
 
 **Which path to follow:** the app uses exhaust → "Setup (an exhaust app)" below and `docs/INTEGRACION.md`. Any other PHP app → "Without a framework" below. Capacity target: 1,500 simultaneous connections on one node (see "Capacity").
 
