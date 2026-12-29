@@ -80,19 +80,42 @@ Si deja de correr, `exhaust_websocket_outbox_overdue_seconds` crece (ver las mé
 
 ## Qué exponer y qué limitar
 
-Defensa en profundidad, a configurar en el proxy inverso que tenga delante (ejemplos con nginx; **no verificados** aquí):
+Defensa en profundidad, a configurar en el proxy inverso que tenga delante. La configuración de nginx está en
+`deploy/nginx/exhaust-websocket.conf.template` (TLS en nginx, Centrifugo detrás en texto plano y solo en loopback; reemplace
+los `@MARCADORES@`) y la probó `bin/nginx-limits.sh` con nginx 1.26.3 real (2026-12-29, ver «Qué se midió»):
 
 - **`/centrifugo/*` no es para Internet.** Lo llama Centrifugo, no el navegador. Hoy solo lo protege el secreto del proxy;
   si ese secreto se filtrara, cualquiera podría hacerse pasar por un usuario. Bloquéelo hacia fuera y déjelo pasar solo
-  desde la propia máquina: `location /centrifugo/ { allow 127.0.0.1; deny all; ... }` (en el servidor público; Centrifugo
-  llama a PHP por un servidor o puerto que no se publica).
+  desde la propia máquina: `location /centrifugo/ { allow 127.0.0.1; allow ::1; deny all; ... }`. Verificado: desde otra IP nginx
+  responde 403 aunque el secreto sea el correcto; desde la propia máquina sin secreto lo rechaza la app.
 - **Límite por IP en el puerto `wss` público.** Cada conexión, aun sin ticket válido, hace que Centrifugo llame a
   `/centrifugo/connect` y PHP arranque la app antes de rechazarla. Ponga `limit_conn` (conexiones simultáneas) y
   `limit_req` (conexiones por segundo) por IP delante del puerto de Centrifugo, o un cortafuegos equivalente. El límite
-  de pedidos hacia PHP de más abajo protege a PHP, pero no frena a quien llena Centrifugo.
+  de pedidos hacia PHP de más abajo protege a PHP, pero no frena a quien llena Centrifugo. La plantilla usa 10 conexiones por
+  segundo por IP con ráfaga de 20 y 20 conexiones simultáneas. **Ajústelo a su caso:** muchos usuarios detrás de una misma
+  IP (una oficina, un NAT de operador) comparten el cupo y, tras reiniciar Centrifugo, su reconexión simultánea se vería
+  limitada (reciben 503 y reintentan con espera). Con `limit_req` por IP no se puede distinguir a un atacante de esa oficina.
 - **La API interna (8444) y `/metrics` nunca se publican**, ni se quita el secreto de `/centrifugo/*`.
 - **La URL de la API** (`centrifugo_url`) debe ser `https` o de esta misma máquina: el package rechaza una URL `http` hacia
   otro host porque la clave viajaría en claro.
+
+### Qué se midió con nginx
+
+`bin/nginx-limits.sh` (necesita un binario de nginx: `NGINX_BIN=/ruta/nginx`; sin root sirve `apt-get download nginx
+nginx-common` y `dpkg -x`). Un atacante en otra IP de origen abre websockets y manda un `connect` con un ticket falso;
+cada uno que llega a Centrifugo obliga a PHP a atender `/centrifugo/connect`. Un usuario legítimo conecta a la vez desde
+otra IP. Con 4.000 conexiones falsas, 50 a la vez:
+
+| | pedidos de `connect` que llegan a PHP | duración del ataque | usuario legítimo (conectó siempre) |
+|---|---|---|---|
+| sin límites | 4.039 | 28,8 s | p50 470 ms, máx 1.037 ms |
+| `limit_conn 20` + `limit_req 10r/s burst 20` | 175 (3.851 rechazadas con 503) | 13,2 s | p50 267 ms, máx 682 ms |
+
+También se comprobó que `limit_conn` por sí solo deja abiertas exactamente 20 conexiones por IP (las otras 20 reciben 503) y
+que el límite no bloquea para siempre: 3 s después de un ataque la IP vuelve a conectar. Límites: todo ocurre en loopback con
+IPs de origen distintas (127.0.0.2 y 127.0.0.3); no se midió con tráfico de Internet, con IPv6 ni con php-fpm, y el
+atacante no es distribuido (con muchas IPs el límite por IP no basta: use un cortafuegos o un servicio contra ataques).
+
 ## Qué se verificó y qué no
 
 Verificado con Centrifugo real y `systemd` 257 en WSL2 (2026-12-27), usando la unidad completa y endurecida como unidad
