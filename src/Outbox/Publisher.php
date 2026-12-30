@@ -19,6 +19,9 @@ use Psr\Log\NullLogger;
  */
 final class Publisher
 {
+    /** @var bool Si este proceso encoló algo desde el último `flush()` (ver `hasQueued()`). */
+    private bool $queued = false;
+
     /**
      * @param Server $server Servidor de destino.
      * @param Outbox $outbox Cola de pendientes.
@@ -54,6 +57,19 @@ final class Publisher
         // un timeout no dice si Centrifugo llegó a publicar: el reintento puede duplicar, y el cliente descarta por `_mid`
         $data['_mid'] ??= bin2hex(random_bytes(8));
         $this->outbox->add($channel, $data, $this->clock->now());
+        $this->queued = true;
+    }
+
+    /**
+     * Para publicar al final de una petición solo si ella encoló: una petición que no publicó nada (un `/health`, un
+     * `connect` del proxy) no abre la base de datos ni espera a Centrifugo. Lo pendiente de otras lo envía
+     * `websocket:maintain`.
+     *
+     * @return bool Si este proceso llamó a `publish()` desde el último `flush()`.
+     */
+    public function hasQueued(): bool
+    {
+        return $this->queued;
     }
 
     /**
@@ -72,6 +88,7 @@ final class Publisher
      */
     public function flush(int $limit = 100): int
     {
+        $this->queued = false;
         $sent = 0;
         // de uno en uno: tras un fallo no quedan mensajes reservados (y ocultos) a la espera de un Centrifugo caído
         while ($sent < $limit && ($message = $this->outbox->reserve(1, $this->clock->now(), 60)[0] ?? null) !== null) {

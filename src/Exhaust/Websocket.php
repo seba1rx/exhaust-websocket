@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace ExhaustWebsocket\Exhaust;
 
+use Exhaust\App;
 use Exhaust\Health\Health;
 use Exhaust\Http\Pipeline;
+use Exhaust\Logging\Log;
 use Exhaust\Scheduling\Schedule;
 
 /**
@@ -79,6 +81,33 @@ final class Websocket
                 $strict => $problem,
                 default => Health::skipped($problem),
             };
+        });
+    }
+
+    /**
+     * Publica lo encolado después de enviar la respuesta (exhaust ≥ 1.10, `app()->onTerminate()`): el usuario no espera
+     * a Centrifugo, ni uno lento o caído (R4). Es la forma recomendada: un `Publisher::flush()` dentro del controlador
+     * demora la respuesta lo que tarde Centrifugo. Se llama una vez, en el bootstrap, tras `use()`.
+     *
+     * Antes de publicar revierte una transacción que la petición haya dejado abierta en la conexión de los almacenes
+     * (exhaust solo revierte las suyas): en esa misma conexión, `flush()` vería y publicaría un aviso no confirmado.
+     * Bajo php-fpm o LiteSpeed el cliente ya tiene su respuesta; bajo `php -S` y mod_php espera igual (lo dice exhaust).
+     * Solo actúa si la petición encoló algo (`Publisher::hasQueued()`): un `/health` o un `connect` del proxy no abren
+     * la base de datos ni esperan a Centrifugo. Lo pendiente de otras peticiones lo envía `websocket:maintain`.
+     *
+     * @return void
+     */
+    public static function flushAfterResponse(): void
+    {
+        App::getInstance()->onTerminate(static function (): void {
+            $services = self::services();
+            if (!$services->publisher->hasQueued()) {
+                return;
+            }
+            if ($services->rollBackOpenTransaction !== null && ($services->rollBackOpenTransaction)()) {
+                Log::warning('ExhaustWebsocket: a transaction left open was rolled back before publishing');
+            }
+            $services->publisher->flush();
         });
     }
 

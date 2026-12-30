@@ -49,6 +49,9 @@ final readonly class Services
      * @param TabReaper|null $reaper Limpia los tabs del gestor de la app que el websocket sabe vencidos.
      * @param Housekeeping|null $housekeeping Tareas periódicas (outbox, llamadas vencidas, tabs viejos).
      * @param Metrics|null $metrics Métricas agregadas (formato Prometheus).
+     * @param (\Closure(): bool)|null $rollBackOpenTransaction Revierte una transacción que la petición dejó abierta en la
+     *        conexión de los almacenes, sin abrir la conexión si nadie la usó; true si revirtió. La usa
+     *        `Websocket::flushAfterResponse()` antes de publicar: en esa misma conexión, `flush()` vería lo no confirmado.
      */
     public function __construct(
         public TicketIssuer $tickets,
@@ -66,6 +69,7 @@ final readonly class Services
         public ?TabReaper $reaper = null,
         public ?Housekeeping $housekeeping = null,
         public ?Metrics $metrics = null,
+        public ?\Closure $rollBackOpenTransaction = null,
     ) {
     }
 
@@ -91,7 +95,17 @@ final readonly class Services
             $pdo = static function () use ($open, &$shared): \PDO {
                 return $shared ??= $open();
             };
+        } else {
+            $shared = $pdo;
         }
+        // mira la conexión solo si ya existe: una petición que no tocó la base no abre una para esto
+        $rollBack = static function () use (&$shared): bool {
+            if ($shared instanceof \PDO && $shared->inTransaction()) {
+                $shared->rollBack();
+                return true;
+            }
+            return false;
+        };
         $rpc ??= new RpcRegistry();
         $tickets = new HmacTicketIssuer($config['ticket_key'], $config['ticket_ttl'] ?? 30);
         $leases = new PdoLeaseStore($pdo, $prefix);
@@ -125,6 +139,7 @@ final readonly class Services
             // se conserva el doble de la gracia: un tab podado ya no puede marcarse como vencido
             new Housekeeping($publisher, $calls, $tabs, 2 * $grace, usedTickets: $usedTickets),
             new Metrics($publisher, $server, $tabs, $liveness->connectedWithin()),
+            $rollBack,
         );
     }
 }
