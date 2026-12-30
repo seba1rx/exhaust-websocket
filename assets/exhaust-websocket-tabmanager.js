@@ -14,6 +14,15 @@
  * no `disconnected` (ese solo llega al cerrar del todo). El puente le entrega un adaptador que avisa `disconnected` en
  * cuanto se pierde una conexión que estaba abierta, y `connected` si el websocket ya estaba conectado.
  *
+ * Si el servidor cierra porque la sesión terminó (logout, o login en otro dispositivo), el puente le quita a tabmanager
+ * su fuente de vida en vez de avisar `disconnected`: en ese momento tabmanager no comprueba el tab contra la sesión de
+ * invitado ni dispara una pérdida de sesión falsa. La retoma en la siguiente conexión. Dos límites:
+ * - un tab oculto durante el cierre, al volver a estar visible, hace su comprobación de siempre (tabmanager) y puede
+ *   disparar `tabmanager:session-lost`: la app debe distinguir una sesión terminada (p. ej. preguntando si sigue
+ *   autenticada) de un tab limpiado;
+ * - el aviso de que la sesión terminó es cosa de la app: escuche `disconnected` (motivo `logout` o
+ *   `session_replaced`) o `unauthorized` en `ws`.
+ *
  * Lo que llega por un canal no es de confianza: solo se acepta esa forma exacta (más el `_mid` del package) y solo por
  * el canal `tab:` de este mismo tab. Cualquier otra cosa se ignora y se avisa con el evento `tabmanager_rejected`.
  */
@@ -21,6 +30,8 @@
     'use strict';
 
     const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    /** Motivos con que el servidor cierra la conexión al terminar la sesión (`AccessService`). */
+    const ENDED = ['logout', 'session_replaced'];
 
     /**
      * @param {EventTarget} ws Cliente `ExhaustWebsocket` (emite `publication`, `connected`, `connecting`...).
@@ -52,12 +63,29 @@
         const liveness = new EventTarget();
         const forward = (type, detail = {}) => liveness.dispatchEvent(new CustomEvent(type, { detail }));
         let open = false;
+        let attached = true;
+        const release = () => {
+            attached = false;
+            if (TabManagerClient.liveness?.source === liveness) TabManagerClient.useLiveness(null);
+        };
         const handlers = {
             publication: onPublication,
-            connected: (e) => { open = true; forward('connected', { reconnected: e.detail?.reconnected === true }); },
+            connected: (e) => {
+                open = true;
+                // tras un cierre por fin de sesión, un `ws.start()` posterior (nuevo login sin recargar) la retoma
+                if (!attached) { attached = true; TabManagerClient.useLiveness(liveness); }
+                forward('connected', { reconnected: e.detail?.reconnected === true });
+            },
             // centrifuge-js reintenta sin emitir `disconnected`: para tabmanager, perder la conexión es desconectarse
             connecting: () => { if (open) { open = false; forward('disconnected'); } },
-            disconnected: (e) => { open = false; forward('disconnected', e.detail ?? {}); },
+            disconnected: (e) => {
+                open = false;
+                // la sesión terminó a propósito (logout, o el login en otro dispositivo): la app ya lo muestra a su
+                // manera. Avisar a tabmanager haría que compruebe el tab contra la sesión nueva de invitado y
+                // dispare una pérdida de sesión falsa.
+                if (ENDED.includes(e.detail?.reason)) return release();
+                forward('disconnected', e.detail ?? {});
+            },
             unavailable: () => forward('unavailable'),
             available: () => forward('available'),
         };
@@ -67,7 +95,7 @@
 
         return () => {
             for (const [type, handler] of Object.entries(handlers)) ws.removeEventListener(type, handler);
-            if (TabManagerClient.liveness?.source === liveness) TabManagerClient.useLiveness(null);
+            release();
         };
     }
 

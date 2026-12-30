@@ -53,6 +53,27 @@ test('da a tabmanager una fuente de vida que sigue al websocket', () => {
     ]);
 });
 
+test('al terminar la sesión (logout o reemplazo) el puente suelta la fuente de vida sin avisar disconnected y la retoma al reconectar', () => {
+    for (const reason of ['logout', 'session_replaced']) {
+        const { calls, ws, push } = setup();
+        const [source] = calls.liveness;
+        const seen = [];
+        for (const type of ['connected', 'disconnected']) source.addEventListener(type, () => seen.push(type));
+        ws.dispatchEvent(new CustomEvent('connected', { detail: { reconnected: false } }));
+        ws.dispatchEvent(new CustomEvent('disconnected', { detail: { code: 4001, reason } }));
+
+        assert.deepEqual(seen, ['connected'], reason);
+        assert.equal(calls.liveness.at(-1), null, 'quita la fuente de vida de tabmanager');
+
+        // un nuevo login sin recargar (`ws.start()` otra vez): la fuente vuelve y el aviso se sigue escuchando
+        ws.dispatchEvent(new CustomEvent('connected', { detail: { reconnected: false } }));
+        assert.equal(calls.liveness.at(-1), source, reason);
+        assert.deepEqual(seen, ['connected', 'connected'], reason);
+        push({ type: 'tabmanager', event: 'session_lost' });
+        assert.equal(calls.lost, 1, reason);
+    }
+});
+
 test('si el websocket ya estaba conectado, tabmanager lo sabe al instante', () => {
     const TabManagerClient = { tab: { id: TAB }, useLiveness: (s) => { TabManagerClient.source = s; }, sessionLost: () => {} };
     const ws = new EventTarget();
