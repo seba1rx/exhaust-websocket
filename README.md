@@ -28,7 +28,7 @@ le pregunta a PHP (por HTTP) quién puede conectarse y a qué canales.
 
 ## Estado
 
-Versión **1.1.0**: sirve para un piloto en **un solo nodo, con un objetivo de 1.500 conexiones
+Versión **1.1.1**: sirve para un piloto en **un solo nodo, con un objetivo de 1.500 conexiones
 simultáneas**. Lo que se probó y lo que no está en `docs/DESPLIEGUE.md`. En concreto, todavía **no** hay:
 revisión de seguridad hecha por una persona (solo por modelos), certificado real probado, varios nodos (Redis) ni
 despliegue en un servidor de producción. Si lo usas con datos reales, haz tu propia revisión.

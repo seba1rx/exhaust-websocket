@@ -47,6 +47,12 @@ Routes::register($routes, ['csrf', $credentials]);  // /centrifugo/connect|refre
 Las rutas de la app que usen el estado en tiempo real (y las que el navegador llama para recuperarlo) llevan el
 middleware `$credentials`: así un dispositivo reemplazado recibe 401 en HTTP.
 
+**Si la app ya usa `credentials:` para otra cosa** (p. ej. cortar las sesiones al cambiar la contraseña):
+`Session::begin()` guarda la versión del dispositivo con `CredentialVersion::remember()`, en la misma clave de sesión
+que exhaust usa para ese middleware, y pisa la de la app. Guarde la suya en una clave propia y use un solo resolver
+que combine ambas: `null` (401) si la versión de la app cambió y, si sigue vigente, lo que diga
+`CredentialVersionResolver`. Engeen lo hace así (`App\Support\Realtime::credentialVersion()`).
+
 **No abra la sesión en `/centrifugo/*`.** Esas rutas las llama Centrifugo, sin cookie, y no usan `$_SESSION` (la identidad sale
 del ticket firmado o de la conexión ya autenticada). Si el arranque de su app abre la sesión en todas las rutas, cada
 `connect`, también con un ticket falso, crea un archivo de sesión: miles por minuto bajo un ataque. Declare el prefijo en
@@ -228,6 +234,12 @@ En el navegador, carga `assets/exhaust-websocket-tabmanager.js` después del cli
   respaldo, y en cada reconexión tabmanager comprueba si el tab conserva sus datos (`useLiveness`).
 - El aviso `session_lost` dispara `tabmanager:session-lost` en el momento (`TabManagerClient.sessionLost()`), sin esperar
   a que el tab vuelva a estar visible.
+- Si el servidor cierra porque la sesión terminó (logout o login en otro dispositivo), el puente le quita a tabmanager
+  su fuente de vida sin avisar `disconnected` (y la retoma en la siguiente conexión): en ese momento no hay una
+  pérdida de sesión falsa contra la sesión nueva de invitado. Un tab que estaba oculto hace su comprobación de siempre
+  al volver a estar visible y puede disparar `tabmanager:session-lost`: distinga una sesión terminada (p. ej.
+  preguntando si sigue autenticada) de un tab limpiado. El aviso de fin de sesión es de la app: escuche en `ws`
+  `disconnected` (motivo `logout` o `session_replaced`) o `unauthorized`.
 - Lo que llega por un canal no es de confianza: el puente acepta solo esa forma exacta y solo por el canal `tab:` de ese
   mismo tab, con el id de tabmanager. Lo demás se ignora y se avisa con el evento `tabmanager_rejected` (`detail.reason`).
 - El cliente toma el id del tab de tabmanager (no le pases `tabId`): la presencia y el aviso van por ese id.
