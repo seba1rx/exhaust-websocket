@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Demo\Controllers;
 
 use Demo\Support\Wiring;
+use Exhaust\Exceptions\UnprocessableEntityHttpException;
 use Exhaust\Response\Response;
 use ExhaustWebsocket\Channels;
 use ExhaustWebsocket\Engeen\Push;
@@ -69,6 +70,31 @@ final class Realtime
         $publisher = Websocket::services()->publisher;
         $publisher->publish(Channels::tenant($tenant), ['type' => 'notice', 'id' => (int) $pdo->lastInsertId(), 'text' => $text]);
         return $publisher->flush() > 0 ? Response::json(new \stdClass()) : Response::json(['queued' => true], 202);
+    }
+
+    /**
+     * Como `notify`, en la forma recomendada con exhaust ≥ 1.10: guarda el aviso y lo encola en una transacción, y no
+     * llama a `flush()`; lo publica `Websocket::flushAfterResponse()` después de responder. Con `fail: true` lanza
+     * entre el encolado y el commit (la transacción queda abierta): el aviso no debe publicarse nunca.
+     *
+     * @return Response 202 `{queued: true}`.
+     * @throws UnprocessableEntityHttpException con `fail: true`.
+     */
+    public function notifyAfterResponse(): Response
+    {
+        $body = app()->request->json();
+        $text = is_string($body['text'] ?? null) ? mb_substr($body['text'], 0, 500) : '';
+        $tenant = Session::identity()->tenant;
+        $pdo = Wiring::pdo();
+        $pdo->beginTransaction();
+        $pdo->prepare('INSERT INTO demo_notices (tenant, text) VALUES (?, ?)')->execute([$tenant, $text]);
+        Websocket::services()->publisher->publish(Channels::tenant($tenant), ['type' => 'notice', 'id' => (int) $pdo->lastInsertId(), 'text' => $text]);
+        if (($body['fail'] ?? false) === true) {
+            throw new UnprocessableEntityHttpException([], 'Simulated failure before commit');
+        }
+        $pdo->commit();
+        $this->pruneNotices($pdo, $tenant);
+        return Response::json(['queued' => true], 202);
     }
 
     /**

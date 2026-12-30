@@ -13,6 +13,8 @@ const env = {
     WS_PONG_TIMEOUT: '2s',
     WS_REFRESH_SECONDS: '4',
     WS_TAB_GRACE_SECONDS: '16',
+    // plazo de la limpieza de tabmanager (autoCleanupTabs): corto para las pruebas
+    WS_DEMO_TAB_CLEANUP: '3',
 };
 Object.assign(process.env, env);
 

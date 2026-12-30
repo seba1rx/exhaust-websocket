@@ -26,6 +26,8 @@ date_default_timezone_set('UTC');
 
 \ExhaustWebsocket\Exhaust\Websocket::use(\Demo\Support\Wiring::services());
 \ExhaustWebsocket\Exhaust\Websocket::health();   // informativo: sin Centrifugo /ready sigue en 200
+// lo encolado sale después de enviar la respuesta (exhaust >= 1.10): el usuario no espera a Centrifugo
+\ExhaustWebsocket\Exhaust\Websocket::flushAfterResponse();
 \Exhaust\Http\Pipeline::alias('auth', \Demo\Support\RequireAuth::class);
 
 if (PHP_SAPI !== 'cli') {
@@ -37,6 +39,13 @@ if (PHP_SAPI !== 'cli') {
     // (config.php) lo decide con el análisis de ruta de exhaust, no con `parse_url` (que lee `//centrifugo/x` como host).
     if (\Exhaust\App::usesSession($app->request)) {
         $session = new \Exhaust\Session\ExhaustSessionAdmin(['sessionLifetime' => 1800, 'sameSite' => 'Strict']);
+        // tabmanager con la presencia del websocket: la limpieza no borra un tab oculto que sigue conectado, y el tab
+        // borrado recibe el aviso por su canal. Se engancha antes de abrir la sesión (el usuario se lee al limpiar).
+        $tabs = new \Seba1rx\TabManager\Bridge\SessionAdminBridge();
+        \ExhaustWebsocket\Exhaust\Websocket::attachTabManager($tabs);
+        $session->setTabHandler($tabs);
+        // segundos: lo que se espera a un tab inactivo antes de borrar sus datos (WS_DEMO_TAB_CLEANUP solo para las pruebas)
+        $session->autoCleanupTabs = (int) (getenv('WS_DEMO_TAB_CLEANUP') ?: 1800);
         $session->activateSession();
         $app->sessionManager = $session;
     }

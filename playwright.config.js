@@ -15,6 +15,8 @@ Object.assign(process.env, env);
 
 export default defineConfig({
     testDir: 'tests/e2e',
+    // tabmanager y php-fpm: solo la demo sobre el package
+    testIgnore: ['**/tabmanager.spec.js', '**/flush-after-response.spec.js'],
     workers: 1,
     timeout: 60_000,
     use: { baseURL: 'http://localhost:8190', ignoreHTTPSErrors: true },

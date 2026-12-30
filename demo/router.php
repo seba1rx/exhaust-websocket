@@ -11,6 +11,10 @@ $files = [
     '/exhaust-websocket.js' => [dirname(__DIR__) . '/assets/exhaust-websocket.js', 'text/javascript'],
     '/exhaust-websocket-engeen.js' => [dirname(__DIR__) . '/assets/exhaust-websocket-engeen.js', 'text/javascript'],
     '/engeen.js' => [dirname(__DIR__) . '/vendor/seba1rx/exhaust/resources/js/engeen.js', 'text/javascript'],
+    '/tm.html' => [__DIR__ . '/public/tm.html', 'text/html; charset=utf-8'],
+    '/tm.js' => [__DIR__ . '/public/tm.js', 'text/javascript'],
+    '/exhaust-websocket-tabmanager.js' => [dirname(__DIR__) . '/assets/exhaust-websocket-tabmanager.js', 'text/javascript'],
+    '/tabmanager.js' => [dirname(__DIR__) . '/vendor/seba1rx/tabmanager/assets/seba1rx_tabmanagerclient.js', 'text/javascript'],
 ];
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($files[$path])) {
     header('Content-Type: ' . $files[$path][1]);

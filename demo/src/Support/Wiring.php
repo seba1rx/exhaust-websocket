@@ -34,13 +34,19 @@ final class Wiring
     /** Dato propio de cada tenant, para comprobar que nunca se cruza. */
     private const TENANT_DATA = ['acme' => 'ventas de ACME: 100', 'globex' => 'ventas de GLOBEX: 999'];
 
+    /** Conexión de la petición: la misma para la app y para el outbox del package. */
+    private static ?\PDO $pdo = null;
+
     /**
+     * Una sola conexión por petición, compartida con los almacenes del package (`services()`): así el aviso entra en
+     * la misma transacción que el dato que anuncia, y una transacción revertida se lleva también el aviso.
+     *
      * @return \PDO Conexión a la base de la demo (variables `WS_DB_DSN`, `WS_DB_USER`, `WS_DB_PASSWORD`).
      */
     public static function pdo(): \PDO
     {
         $dsn = getenv('WS_DB_DSN') ?: throw new \RuntimeException('Set WS_DB_DSN (and WS_DB_USER, WS_DB_PASSWORD) for the demo database');
-        return new \PDO($dsn, getenv('WS_DB_USER') ?: null, getenv('WS_DB_PASSWORD') ?: null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+        return self::$pdo ??= new \PDO($dsn, getenv('WS_DB_USER') ?: null, getenv('WS_DB_PASSWORD') ?: null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
     }
 
     /**

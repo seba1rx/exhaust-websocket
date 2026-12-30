@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>ExhaustWebsocket · tabmanager</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+        pre { background: #f4f4f4; padding: .75rem; min-height: 6rem; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h1>tabmanager con websocket</h1>
+    <p>Entra primero en <a href="/">la demo</a>. Esta página usa la presencia del websocket: con la conexión abierta el
+        latido HTTP de tabmanager se detiene, y si la limpieza borra los datos de este tab, el aviso llega por su canal.</p>
+    <p>Websocket: <strong id="status">desconectado</strong> · tab: <code id="tab">—</code> · sesión del tab:
+        <strong id="session">ok</strong></p>
+    <pre id="log"></pre>
+    <script>
+        // los endpoints de tabmanager sobre la sesión de exhaust (los /tabmanager/* abren otra sesión de PHP)
+        window.TABMANAGER_NEW_TAB_URL = '/tm/new-tab';
+        window.TABMANAGER_HEARTBEAT_URL = '/tm/heartbeat';
+        window.TABMANAGER_TAB_CLOSE_URL = '/tm/tab-close';
+        window.TABMANAGER_TAB_STATUS_URL = '/tm/tab-status';
+        // solo para ver el latido en las pruebas: el de tabmanager es 30 s
+        window.TABMANAGER_HEARTBEAT_INTERVAL = 1000;
+    </script>
+    <script src="/centrifuge.js"></script>
+    <script src="/tabmanager.js"></script>
+    <script src="/exhaust-websocket.js"></script>
+    <script src="/exhaust-websocket-tabmanager.js"></script>
+    <script src="/tm.js"></script>
+</body>
+</html>
