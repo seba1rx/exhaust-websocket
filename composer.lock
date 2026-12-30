@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5ca3e6990b0c2e6e2b97c0f5c00d68d6",
+    "content-hash": "657f93951210f82d82a44e5025f8b868",
     "packages": [
         {
             "name": "psr/log",
@@ -1951,16 +1951,16 @@
         },
         {
             "name": "phpmailer/phpmailer",
-            "version": "v7.5.2",
+            "version": "v7.5.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/PHPMailer/PHPMailer.git",
-                "reference": "c8ee071bde55287b3b2984331a55224597a15bde"
+                "reference": "8329e383f55ed60ac0b877fcc8d319ac0c7ceb44"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/PHPMailer/PHPMailer/zipball/c8ee071bde55287b3b2984331a55224597a15bde",
-                "reference": "c8ee071bde55287b3b2984331a55224597a15bde",
+                "url": "https://api.github.com/repos/PHPMailer/PHPMailer/zipball/8329e383f55ed60ac0b877fcc8d319ac0c7ceb44",
+                "reference": "8329e383f55ed60ac0b877fcc8d319ac0c7ceb44",
                 "shasum": ""
             },
             "require": {
@@ -2021,7 +2021,7 @@
             "description": "PHPMailer is a full-featured email creation and transfer class for PHP",
             "support": {
                 "issues": "https://github.com/PHPMailer/PHPMailer/issues",
-                "source": "https://github.com/PHPMailer/PHPMailer/tree/v7.5.2"
+                "source": "https://github.com/PHPMailer/PHPMailer/tree/v7.5.3"
             },
             "funding": [
                 {
@@ -2029,7 +2029,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-28T23:28:49+00:00"
+            "time": "2026-12-29T17:40:06+00:00"
         },
         {
             "name": "phpoption/phpoption",
@@ -2461,16 +2461,16 @@
         },
         {
             "name": "phpunit/phpunit",
-            "version": "12.5.51",
+            "version": "12.5.52",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "3f21adba3b275ccacd54111ec1e6137d73b7761d"
+                "reference": "01efeed9d1975fdc87d3c66ed67b59342c3c1609"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/3f21adba3b275ccacd54111ec1e6137d73b7761d",
-                "reference": "3f21adba3b275ccacd54111ec1e6137d73b7761d",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/01efeed9d1975fdc87d3c66ed67b59342c3c1609",
+                "reference": "01efeed9d1975fdc87d3c66ed67b59342c3c1609",
                 "shasum": ""
             },
             "require": {
@@ -2483,7 +2483,7 @@
                 "phar-io/manifest": "^2.0.4",
                 "phar-io/version": "^3.2.1",
                 "php": ">=8.3",
-                "phpunit/php-code-coverage": "^12.5.11",
+                "phpunit/php-code-coverage": "^12.5.12",
                 "phpunit/php-file-iterator": "^6.0.2",
                 "phpunit/php-invoker": "^6.0.0",
                 "phpunit/php-text-template": "^5.0.1",
@@ -2498,7 +2498,7 @@
                 "sebastian/recursion-context": "^7.0.1",
                 "sebastian/type": "^6.0.4",
                 "sebastian/version": "^6.0.2",
-                "staabm/side-effects-detector": "^1.0.5"
+                "staabm/side-effects-detector": "^1.0.6"
             },
             "bin": [
                 "phpunit"
@@ -2538,7 +2538,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/phpunit/issues",
                 "security": "https://github.com/sebastianbergmann/phpunit/security/policy",
-                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.51"
+                "source": "https://github.com/sebastianbergmann/phpunit/tree/12.5.52"
             },
             "funding": [
                 {
@@ -2546,7 +2546,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-12-25T13:18:43+00:00"
+            "time": "2026-12-29T06:16:55+00:00"
         },
         {
             "name": "psr/clock",
@@ -2983,16 +2983,16 @@
         },
         {
             "name": "seba1rx/exhaust",
-            "version": "v1.9.1",
+            "version": "v1.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/seba1rx/Exhaust.git",
-                "reference": "98bdca593e3d256c98f08e02eef9d135afa6d2bd"
+                "reference": "1103b6c71bdf9c66b90f6b21332421993b531f88"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/seba1rx/Exhaust/zipball/98bdca593e3d256c98f08e02eef9d135afa6d2bd",
-                "reference": "98bdca593e3d256c98f08e02eef9d135afa6d2bd",
+                "url": "https://api.github.com/repos/seba1rx/Exhaust/zipball/1103b6c71bdf9c66b90f6b21332421993b531f88",
+                "reference": "1103b6c71bdf9c66b90f6b21332421993b531f88",
                 "shasum": ""
             },
             "require": {
@@ -3018,6 +3018,10 @@
             "require-dev": {
                 "phpunit/phpunit": "^12.1"
             },
+            "suggest": {
+                "seba1rx/exhaust-websocket": "Realtime push, RPC and tab presence over Centrifugo; flush its publisher in app()->onTerminate()",
+                "seba1rx/tabmanager": "Per-tab session data; engeen.js sends its tab id on every request"
+            },
             "type": "library",
             "autoload": {
                 "files": [
@@ -3040,9 +3044,9 @@
             "description": "Exhaust — minimalist SPA-oriented PHP framework",
             "support": {
                 "issues": "https://github.com/seba1rx/Exhaust/issues",
-                "source": "https://github.com/seba1rx/Exhaust/tree/v1.9.1"
+                "source": "https://github.com/seba1rx/Exhaust/tree/v1.10.0"
             },
-            "time": "2026-12-27T15:04:19+00:00"
+            "time": "2026-12-29T23:36:15+00:00"
         },
         {
             "name": "seba1rx/sessionadmin",
@@ -3098,16 +3102,16 @@
         },
         {
             "name": "seba1rx/tabmanager",
-            "version": "v1.2.0",
+            "version": "v1.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/seba1rx/tabmanager.git",
-                "reference": "84c787300f72afab0ac6d9cef0c3e761a92a68e3"
+                "reference": "a509cf962967f481ff32e780dcd1b3be63e03bcc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/seba1rx/tabmanager/zipball/84c787300f72afab0ac6d9cef0c3e761a92a68e3",
-                "reference": "84c787300f72afab0ac6d9cef0c3e761a92a68e3",
+                "url": "https://api.github.com/repos/seba1rx/tabmanager/zipball/a509cf962967f481ff32e780dcd1b3be63e03bcc",
+                "reference": "a509cf962967f481ff32e780dcd1b3be63e03bcc",
                 "shasum": ""
             },
             "require": {
@@ -3149,9 +3153,9 @@
             ],
             "support": {
                 "issues": "https://github.com/seba1rx/tabmanager/issues",
-                "source": "https://github.com/seba1rx/tabmanager/tree/v1.2.0"
+                "source": "https://github.com/seba1rx/tabmanager/tree/v1.3.0"
             },
-            "time": "2026-06-09T04:00:00+00:00"
+            "time": "2026-12-29T23:36:39+00:00"
         },
         {
             "name": "sebastian/cli-parser",
