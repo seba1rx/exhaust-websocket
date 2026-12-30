@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 
 
 // el archivo es un script de navegador: al importarlo deja la clase en globalThis
@@ -157,6 +158,20 @@ test('usa el id de tab de tabmanager cuando está presente', async () => {
         assert.equal(JSON.parse(fetches[0][1].body).tab, '6ff19a11-97cb-4060-b68f-3b81836ec5f0');
     } finally {
         delete globalThis.TabManagerClient;
+    }
+});
+
+test('encuentra a tabmanager aunque lo declare con const (no queda en globalThis)', async () => {
+    // como un <script> del navegador: una declaración léxica global, visible por nombre pero no en globalThis
+    vm.runInThisContext("let TabManagerClient = { ready: Promise.resolve(), tab: { id: '7aa19a11-97cb-4060-b68f-3b81836ec5f1' } };");
+    try {
+        assert.equal(globalThis.TabManagerClient, undefined);
+        const { ws, fetches } = make({ options: { tabId: undefined } });
+        await ws.start();
+        await FakeCentrifuge.last.options.getData();
+        assert.equal(JSON.parse(fetches[0][1].body).tab, '7aa19a11-97cb-4060-b68f-3b81836ec5f1');
+    } finally {
+        vm.runInThisContext('TabManagerClient = undefined;');
     }
 });
 

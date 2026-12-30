@@ -71,7 +71,8 @@
             const given = this.options.tabId;
             if (typeof given === 'function') return given();
             if (typeof given === 'string') return given;
-            const manager = root.TabManagerClient;
+            // tabmanager lo declara con `const` en el ámbito global: no queda en `window`, hay que nombrarlo
+            const manager = (typeof TabManagerClient !== 'undefined' ? TabManagerClient : undefined) ?? root.TabManagerClient;
             if (manager?.ready) {
                 await manager.ready;
                 if (manager.tab?.id) return manager.tab.id;
