@@ -1,7 +1,7 @@
 # ExhaustWebsocket
 
 Websockets para aplicaciones PHP, sobre [Centrifugo](https://centrifugal.dev/) (edición gratuita). Funciona con
-cualquier app PHP 8.4: trae una integración lista para [exhaust](https://github.com/seba1rx/Exhaust) y un puente
+cualquier app PHP 8.4: trae una integración lista para [exhaust](https://github.com/seba1rx/exhaust) y un puente
 opcional con engeen.js, pero **el núcleo no depende de ninguno de los dos**.
 
 *English: realtime websockets for PHP 8.4 apps on top of Centrifugo OSS. Framework-agnostic core, optional exhaust
