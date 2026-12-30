@@ -24,15 +24,16 @@ le pregunta a PHP (por HTTP) quién puede conectarse y a qué canales.
 | Tickets firmados de un solo uso, límite de frecuencia por usuario, métricas Prometheus | ✅ |
 | Reconexión y recuperación de estado en el cliente JS | ✅ |
 | Puente con `engeen.js` (toast, log, html) con lista de comandos permitidos | ✅ opcional |
+| Con `seba1rx/tabmanager` ≥ 1.3: la limpieza no borra tabs ocultos que siguen conectados y el tab borrado se entera al instante | ✅ opcional |
 
 ## Estado
 
-Versión **1.0.0**: sirve para un piloto en **un solo nodo, con un objetivo de 1.500 conexiones
+Versión **1.1.0**: sirve para un piloto en **un solo nodo, con un objetivo de 1.500 conexiones
 simultáneas**. Lo que se probó y lo que no está en `docs/DESPLIEGUE.md`. En concreto, todavía **no** hay:
 revisión de seguridad hecha por una persona (solo por modelos), certificado real probado, varios nodos (Redis) ni
 despliegue en un servidor de producción. Si lo usas con datos reales, haz tu propia revisión.
 
-Las pruebas: 197 de PHPUnit (las de MySQL necesitan una base de pruebas), 29 del cliente JS y las de navegador
+Las pruebas: 207 de PHPUnit (las de MySQL necesitan una base de pruebas), 39 del cliente JS y las de navegador
 real con Playwright (Chromium).
 
 ## Cómo funciona
@@ -113,8 +114,10 @@ Guía completa con ejemplos de cada paso: `docs/INTEGRACION.md`. Resumen:
    `Session::end()`.
 5. **Mantenimiento:** agrega `MaintainCommand`, `TableCommand`, `ConfigCommand` y `Websocket::schedule(...)` a tu consola, y
    `schedule:run` en el cron cada minuto (o el temporizador de systemd).
-6. **Publicar y RPC:** `Websocket::services()->publisher->publish(Channels::user($who), [...])` y `flush()` después de
-   confirmar tu transacción. Registra los métodos que el navegador puede llamar en el `RpcRegistry`.
+6. **Publicar y RPC:** `Websocket::services()->publisher->publish(Channels::user($who), [...])` dentro de tu transacción, y
+   `Websocket::flushAfterResponse()` una vez en el arranque (exhaust ≥ 1.10): publica después de enviar la respuesta, así
+   un Centrifugo lento no demora al usuario y lo de una transacción revertida no sale nunca. Sin exhaust 1.10, `flush()`
+   después del commit. Registra los métodos que el navegador puede llamar en el `RpcRegistry`.
 7. **Cliente** (abajo) y, si quieres, `/ready` con `Websocket::health()` y métricas con `websocket:metrics`.
 
 ### Camino B: exhaust con engeen.js (toast, log y texto)
@@ -140,7 +143,32 @@ En el navegador, carga los scripts en este orden y conecta el puente:
 
 Solo se ejecutan `toast`, `log` y `html`; todo lo demás (`script`, `dialog`, `includeScript`…) se descarta. Los textos
 se tratan como **texto**, no como HTML: manda texto plano y no lo escapes en PHP. `htmlTargets` lista los ids que `html`
-puede escribir (por defecto ninguno). Detalle en `docs/INTEGRACION.md`, sección 8.
+puede escribir (por defecto ninguno). Desde exhaust 1.9.1, `Engeen.executeCommands(msg, allowed)` ya no cierra el diálogo
+abierto, pero pasa el HTML tal cual: el puente sigue siendo el camino recomendado. Detalle en `docs/INTEGRACION.md`,
+sección 8.
+
+### Con `seba1rx/tabmanager` (≥ 1.3): tabs ocultos y aviso de pérdida
+
+tabmanager deduce si un tab vive por un latido JavaScript, que calla con el tab oculto, congelado o recargándose; su
+limpieza puede borrar los datos de un tab que sigue abierto. Con el websocket, Centrifugo renueva cada conexión contra PHP
+aunque el tab esté oculto, y la limpieza de tabmanager pregunta por esa presencia:
+
+```php
+$tabs = new \Seba1rx\TabManager\Bridge\SessionAdminBridge();
+Websocket::attachTabManager($tabs);   // antes de activateSession(); el usuario sale de la sesión al limpiar
+$session->setTabHandler($tabs);
+```
+
+```html
+<script src="/seba1rx_tabmanagerclient.js"></script>
+<script src="/exhaust-websocket.js"></script>
+<script src="/exhaust-websocket-tabmanager.js"></script>
+<script>ExhaustWebsocket.bridgeTabManager(ws, TabManagerClient); ws.start();</script>
+```
+
+Un tab conectado no se borra; uno sin conexión se borra pasado el plazo y, si sigue abierto, recibe el aviso por su
+canal y dispara `tabmanager:session-lost` al instante. Mientras hay conexión el latido HTTP se detiene; sin Centrifugo
+todo vuelve a la regla de tabmanager. Detalle en `docs/INTEGRACION.md`, sección 9.
 
 ### Camino C: cualquier otro sistema PHP (framework propio, Laravel, Symfony, PHP puro)
 
@@ -173,7 +201,8 @@ lógica no cambia. Si no usas MySQL, implementa las interfaces de `src/Contracts
 
 ### Cliente en el navegador (todos los caminos)
 
-Copia `assets/exhaust-websocket.js` (y, si usas engeen, `exhaust-websocket-engeen.js`) después de `centrifuge.js`:
+Copia `assets/exhaust-websocket.js` (y, si los usas, `exhaust-websocket-engeen.js` y `exhaust-websocket-tabmanager.js`) después
+de `centrifuge.js`:
 
 ```js
 const ws = new ExhaustWebsocket({
@@ -218,7 +247,11 @@ composer install && npm ci && npx playwright install chromium    # la primera ve
 vendor/bin/phpunit --display-warnings           # las pruebas de MySQL se saltan sin EXHAUST_WEBSOCKET_TEST_DB_DSN/_USER/_PASSWORD
 node --test tests/js/                           # cliente JS
 npx playwright test                             # navegador real, sobre el prototipo (puertos 8190/8543/8544)
+WS_DB_DSN=… WS_DB_USER=… WS_DB_PASSWORD=… npx playwright test -c playwright.demo.config.js   # la demo (8195/8548/8549)
 ```
+
+Con `FPM_BIN` y `NGINX_BIN` la demo comprueba además, bajo php-fpm, que `flushAfterResponse()` responde antes de publicar
+(puertos 8196/8197/8198); sin ellos esa prueba se salta.
 
 Las pruebas de MySQL solo corren contra una base llamada `exhaust_websocket_test` o `engeen_test`.
 
@@ -228,7 +261,7 @@ Las pruebas de MySQL solo corren contra una base llamada `exhaust_websocket_test
 |---|---|
 | `src/` | El núcleo (identidad, tickets, proxy, llamadas, cola de publicación, almacenes PDO, tabs). Sin dependencias de framework. |
 | `src/Exhaust/` | La integración con exhaust (rutas, middleware, sesión, comandos). Lo único que usa exhaust. |
-| `assets/` | Cliente JS y puente con engeen.js |
+| `assets/` | Cliente JS y puentes con engeen.js y con tabmanager |
 | `docs/` | `INTEGRACION.md` (exhaust), `DESPLIEGUE.md` (nginx, php-fpm, systemd, mediciones), `examples/plain-php/` |
 | `deploy/` | Plantillas de nginx y unidades de systemd |
 | `demo/` | App exhaust completa de ejemplo (necesita MySQL) |

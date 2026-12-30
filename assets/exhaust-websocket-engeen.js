@@ -12,8 +12,9 @@
  * `<img>` ejecuta código). Por eso, por defecto, el puente trata los textos como **texto**: `html` usa `textContent` y
  * el título del toast se escapa. Con `trustHtml: true` pasan tal cual: solo si todo valor de usuario se escapó en PHP.
  *
- * No usa `Engeen.executeCommands`: al terminar cierra el diálogo abierto (`terminateDialog`), y un aviso no debe
- * cerrarle al usuario el diálogo en el que está trabajando.
+ * No usa `Engeen.executeCommands`. Antes de exhaust 1.9.1 cerraba el diálogo abierto; desde entonces
+ * `executeCommands(msg, allowed)` ya no lo cierra, pero pasa el HTML tal cual: el puente sigue siendo el camino
+ * recomendado porque escapa los textos y valida cada comando.
  */
 (function (root) {
     'use strict';

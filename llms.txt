@@ -2,7 +2,7 @@
 
 > Websockets for exhaust/engeen apps (Composer package `seba1rx/exhaust-websocket`) on top of Centrifugo OSS >= 6.10.5. PHP keeps answering one request at a time: there is no permanent PHP process. Centrifugo holds the connections and asks PHP (an HTTP proxy) who may connect and which channels they get. The server pushes to the browser; the browser calls the server through RPC; the server can also call a browser tab and wait for its answer.
 
-PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MIT license · version 1.0.0 · MySQL/MariaDB for state (the only store today) · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0, exact) · Centrifugo >= 6.10.5. **The core does not depend on exhaust, engeen or tabmanager** (a test enforces it): only `src/Exhaust/` uses exhaust. Any PHP app can use it; the Exhaust integration is a convenience.
+PHP >= 8.4 · Namespace `ExhaustWebsocket\` · PSR-4 from `src/` · MIT license · version 1.1.0 · MySQL/MariaDB for state (the only store today) · browser client `assets/exhaust-websocket.js` (needs centrifuge-js 5.8.0, exact) · Centrifugo >= 6.10.5. **The core does not depend on exhaust, engeen or tabmanager** (a test enforces it): only `src/Exhaust/` uses exhaust. Any PHP app can use it; the Exhaust integration is a convenience. Suggested: `seba1rx/exhaust` ^1.10 (`Websocket::flushAfterResponse()`) and `seba1rx/tabmanager` ^1.3 (`Websocket::attachTabManager()`).
 
 Install: `composer require seba1rx/exhaust-websocket` and `npm install centrifuge@5.8.0`. Copy `vendor/seba1rx/exhaust-websocket/assets/*.js` to your public folder, after `centrifuge.js`.
 
@@ -32,6 +32,7 @@ Websocket::use(Services::create([
     'centrifugo_url' => 'http://127.0.0.1:8444', 'api_key' => $k, 'ticket_key' => $t, 'proxy_secret' => $p,
     // optional: ticket_ttl (30), refresh_seconds (60), call_ttl (5), tab_grace_seconds (3600), table_prefix ('ws_')
 ], $pdo, $rpcRegistry));   // $pdo: the app's connection (ERRMODE_EXCEPTION), or a `static fn (): \PDO` opened on first use so a forged ticket is rejected before touching the database
+Websocket::flushAfterResponse();   // exhaust >= 1.10: publish what the request queued after the response is sent (recommended)
 
 // config/routes.php
 $credentials = 'credentials:ExhaustWebsocket\Exhaust\CredentialVersionResolver';
@@ -97,6 +98,8 @@ $publisher->flush();   // sends; a failure leaves the message queued (websocket:
 ```
 Every message gets a `_mid`; the client drops duplicates. Delivery is at least once. Publish after the DB transaction commits.
 
+**Recommended with exhaust >= 1.10:** call `Websocket::flushAfterResponse()` once in bootstrap and only `publish()` in controllers, inside their transaction. It registers `app()->onTerminate()` with `Publisher::flush()`: the queue is sent after the response, so a slow or down Centrifugo never delays the user. Before flushing it rolls back a transaction the request left open on the stores' connection (`Services::$rollBackOpenTransaction`; exhaust only rolls back its own connections), so a message from a rolled-back transaction is never published. It acts only if the request queued something (`Publisher::hasQueued()`): a `/health` or a proxy `connect` neither opens the database nor waits for Centrifugo; what other requests left is sent by `websocket:maintain`. Under php-fpm/LiteSpeed the client already has its answer; under `php -S` and mod_php it waits for the hook (exhaust's rule).
+
 ## Browser calls the server (RPC)
 
 ```php
@@ -137,16 +140,23 @@ await ws.start();  // ws.stop() to leave; ExhaustWebsocket.deviceId() is stable 
 
 ## engeen.js bridge (toast, log, html)
 
-`assets/exhaust-websocket-engeen.js` (`ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept })`, load it after the client) applies publications `{type: 'engeen', commands: {toast, log, html}}`; build them in PHP with `ExhaustWebsocket\Engeen\Push` (`toast`, `log`, `text`, validated, immutable). Only those three commands run; `script`, `dialog`, `echo`, `assignValue`, `includeScript` and `includeCss` are dropped (event `engeen_rejected`). Channel data is untrusted: by default `html` is set as `textContent` and the toast title is escaped, so send plain text and do not escape it in PHP; `trustHtml: true` disables that and is only for values already escaped in PHP. It does not call `Engeen.executeCommands` because that closes the open dialog. Use `accept` to limit the channels (e.g. `user:` only) and `htmlTargets` to list the element ids `html` may write to (default: none, so `html` does nothing until you list some; `null` allows any id).
+`assets/exhaust-websocket-engeen.js` (`ExhaustWebsocket.bridgeEngeen(ws, { Engeen, accept })`, load it after the client) applies publications `{type: 'engeen', commands: {toast, log, html}}`; build them in PHP with `ExhaustWebsocket\Engeen\Push` (`toast`, `log`, `text`, validated, immutable). Only those three commands run; `script`, `dialog`, `echo`, `assignValue`, `includeScript` and `includeCss` are dropped (event `engeen_rejected`). Channel data is untrusted: by default `html` is set as `textContent` and the toast title is escaped, so send plain text and do not escape it in PHP; `trustHtml: true` disables that and is only for values already escaped in PHP. It does not call `Engeen.executeCommands`: that used to close the open dialog; since exhaust 1.9.1 `executeCommands(msg, allowed)` no longer does (only with a third argument `true`), but it passes HTML through unescaped, so the bridge is still the recommended path. Use `accept` to limit the channels (e.g. `user:` only) and `htmlTargets` to list the element ids `html` may write to (default: none, so `html` does nothing until you list some; `null` allows any id).
 
-## Tabs and `seba1rx/tabmanager`
+## Tabs and `seba1rx/tabmanager` (>= 1.3): presence and loss notice
 
-A tab registry records the last renewal of each tab, without calling Centrifugo. States (`TabLiveness`): Connected (renewed within 2 x refresh), Disconnected (within the grace period, 1 h by default: data kept), Expired, Unknown (never seen: left to tabmanager). `TabReaper::reap($who, $index)` only **marks** Expired tabs inactive (`TabManagerIndex` calls `markInactiveTab`); it never deletes (tabmanager's `cleanupInactiveTabs` does) and does nothing while no tab has renewed in 120 s (Centrifugo may be down). It must run inside a request of the user's session, because tabmanager keeps its data in that session: not in cron.
+A tab registry records the last renewal of each tab (Centrifugo's `refresh` proxy, every `refresh_seconds`, also for hidden tabs), without calling Centrifugo. tabmanager infers liveness from a JS heartbeat that stops when a tab is hidden, frozen or reloading; with the registry its cleanup stops deleting live tabs.
 
 ```php
-Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($tabManager));
+$tabs = new \Seba1rx\TabManager\Bridge\SessionAdminBridge();
+Websocket::attachTabManager($tabs);   // after Websocket::use(), before activateSession(): the user is read from the session at cleanup time
+$session->setTabHandler($tabs);
 ```
-tabmanager remains the fallback when the websocket is unavailable; this package does not replace it.
+- **Presence** (`Exhaust\TabManagerPresence implements TabPresenceInterface`, or `$tabs->setPresence(TabManagerPresence::forSession())`): `lastSeen()` answers with one query, only for tabs of the session's user (`Session::identity()`; other ids are omitted, no user = nothing). A tab renewed within 2 x refresh (Connected) is reported as alive **now**, so a cleanup threshold shorter than the refresh interval never deletes a connected tab; a disconnected or unknown one is omitted, so tabmanager applies its own rule (deleted only if its heartbeat left it inactive): after an outage, a tab not yet reconnected is not deleted just because another tab renewed. `isReliable()` is false without a session user or when no tab of anyone renewed within 2 x refresh (Centrifugo may be down): tabmanager then uses its own rule (R4). The tenant must be set when the cleanup runs (inside `activateSession()`), i.e. with `Tenant::resolveUsing(...)`; with only the `ResolveTenant` middleware there is no user at cleanup time and presence and the loss notice stay inert.
+- **Loss notice** (`Tabs\SessionLostNotifier`, registered with `onTabsRemoved()`): every removed tab gets `{type: 'tabmanager', event: 'session_lost'}` (plus `_mid`) on `Channels::tab($who, $tab)`. It only enqueues; `flushAfterResponse()` sends it at the end of the request, otherwise `websocket:maintain`. Ids that cannot be a channel are skipped.
+- **Browser:** load `assets/exhaust-websocket-tabmanager.js` after the client and call `ExhaustWebsocket.bridgeTabManager(ws, TabManagerClient)` before `ws.start()`. It gives `TabManagerClient.useLiveness()` an adapter over `ws` (centrifuge-js emits `connecting`, not `disconnected`, on a temporary loss; the adapter reports `disconnected` as soon as an open connection is lost, and `connected` if `ws` was already connected): the HTTP heartbeat stops while connected and resumes as fallback; each reconnection runs `tabStatus.check()`. The `session_lost` publication calls `TabManagerClient.sessionLost()` (`tabmanager:session-lost` fires at once). Channel data is untrusted: only that exact shape, only on this tab's own `tab:` channel and only when `ws.tabId` equals tabmanager's id; anything else is ignored with a `tabmanager_rejected` event (`detail.reason`). Do not pass `tabId` to the client: it uses tabmanager's id (also when tabmanager declares `TabManagerClient` with `const`).
+- Not verified: real tab suspension by the browser (Memory Saver, `chrome://discards`, mobile). Browser tests simulate a hidden tab and a lost connection.
+
+**`TabReaper` (compatibility, kept):** `TabReaper::reap($who, new TabManagerIndex($tabManager))` only **marks** tabs inactive that the registry considers Expired (beyond `tab_grace_seconds`, 1 h by default) and does nothing while no tab has renewed in 120 s; it must run inside a request of the user's session. With tabmanager >= 1.3 prefer `attachTabManager()`.
 
 ---
 
@@ -168,7 +178,7 @@ tabmanager remains the fallback when the websocket is unavailable; this package 
 
 ## Tests
 
-`vendor/bin/phpunit --display-warnings` (MySQL tests need `EXHAUST_WEBSOCKET_TEST_DB_DSN/_USER/_PASSWORD` and a database named `exhaust_websocket_test` or `engeen_test`; otherwise they are skipped = "not verified"). Browser tests: `npx playwright test` (prototype) and `npx playwright test -c playwright.demo.config.js` (the demo, needs `WS_DB_*`). JS client: `node --test tests/js/`.
+`vendor/bin/phpunit --display-warnings` (MySQL tests need `EXHAUST_WEBSOCKET_TEST_DB_DSN/_USER/_PASSWORD` and a database named `exhaust_websocket_test` or `engeen_test`; otherwise they are skipped = "not verified"). Browser tests: `npx playwright test` (prototype) and `npx playwright test -c playwright.demo.config.js` (the demo, needs `WS_DB_*`; with `FPM_BIN` and `NGINX_BIN` it also checks under php-fpm that `flushAfterResponse()` answers before publishing, otherwise that test is skipped). JS client: `node --test tests/js/`.
 
 ## Capacity
 

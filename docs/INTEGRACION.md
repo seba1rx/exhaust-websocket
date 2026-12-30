@@ -23,6 +23,20 @@ evita 1.000 conexiones a MySQL. `table_prefix` se valida (minúsculas, dígitos 
 interpola en el SQL. El tenant lo resuelve
 `Tenant::resolveUsing(...)` desde la sesión autenticada, nunca desde el navegador.
 
+**Publicar después de responder (exhaust ≥ 1.10, la forma recomendada):**
+
+```php
+Websocket::flushAfterResponse();   // en el bootstrap, tras Websocket::use()
+```
+
+Registra `app()->onTerminate()` con `Publisher::flush()`: lo que la petición encoló con `publish()` sale después de enviar
+la respuesta, así que un Centrifugo lento o caído no demora al usuario, y nunca antes del commit. Los controladores solo
+llaman a `publish()`, dentro de su transacción. Si la petición dejó una transacción abierta en la conexión de `$pdo` (un
+controlador que lanzó entre `beginTransaction()` y `commit()`), se revierte antes de publicar (exhaust solo revierte
+las suyas): un aviso de una transacción revertida no se publica nunca. Bajo php-fpm o LiteSpeed el cliente ya tiene su
+respuesta; bajo `php -S` y mod_php espera a que termine la publicación (lo dice exhaust). Lo que no pudo salir queda en
+la cola para `websocket:maintain`.
+
 ## 2. Rutas
 
 ```php
@@ -146,8 +160,9 @@ $publisher->publish(Channels::user($who), Push::new()
   ejecuta código). Por eso el puente trata los textos como **texto**: `html` usa `textContent` y el título del toast se
   escapa. Mande texto plano y no lo escape en PHP (se vería doble). `trustHtml: true` los deja pasar tal cual; úselo solo si
   cada valor de usuario se escapó en PHP.
-- No usa `Engeen.executeCommands`: al terminar cierra el diálogo abierto, y un aviso no debe cerrarle al usuario el diálogo
-  en el que trabaja.
+- No usa `Engeen.executeCommands`. El motivo original era que al terminar cerraba el diálogo abierto; desde exhaust 1.9.1,
+  `Engeen.executeCommands(msg, allowed)` ya no lo cierra (solo con el tercer argumento `true`). El puente sigue siendo el
+  camino recomendado porque trata los textos como texto y valida cada comando; `executeCommands` pasa el HTML tal cual.
 - `Push` valida tipos, largos (2.000 caracteres), duración (1–10 s) e ids; el puente vuelve a validar y descarta lo que no
   encaja, avisando con el evento `engeen_rejected` (`detail.reason`).
 - Use `accept` para limitarlo a los canales que quiera (p. ej. solo `user:`): un aviso de otro canal se ignora, y
@@ -156,21 +171,76 @@ $publisher->publish(Channels::user($who), Push::new()
 - Un aviso es como cualquier otro: pasa por el outbox, se entrega al menos una vez y se descarta el repetido por su `_mid`.
   Los que lleguen durante una recuperación (sección 7) se aplican después del estado.
 
-## 9. Tabs vencidos y `tabmanager`
+## 9. `tabmanager`: presencia de tabs y aviso de pérdida
 
-El registro de tabs del package clasifica cada tab: *Connected*, *Disconnected* (dentro del plazo de gracia),
-*Expired* o *Unknown* (nunca visto: se deja a `tabmanager`). `TabReaper` solo **marca como inactivos** los tabs
-*Expired*; no borra nada (el borrado sigue siendo de `cleanupInactiveTabs` de `tabmanager`). Si Centrifugo estuvo
-caído, no hace nada.
+`seba1rx/tabmanager` deduce si un tab vive por un latido JavaScript (cada 30 s) y por `beforeunload`. Un tab oculto,
+congelado o recargándose calla, y `cleanupInactiveTabs()` (la que llama sessionadmin con `autoCleanupTabs`) puede borrar
+los datos de un tab que sigue abierto; el usuario se entera tarde, al volver al tab. Con el websocket, el servidor sabe
+que el tab vive sin depender de su JavaScript: Centrifugo renueva cada conexión contra PHP (`refresh_seconds`) también
+con el tab oculto, y el package lo anota en su registro de tabs.
 
-`tabmanager` guarda los datos de cada tab en la sesión del usuario, así que `reap` debe llamarse **dentro de una
-petición de esa sesión** (el latido o la apertura de un tab). No puede ir en cron:
+Con `tabmanager` ≥ 1.3 se conecta en una línea, antes de abrir la sesión:
 
 ```php
-Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($tabManager));
+$tabs = new \Seba1rx\TabManager\Bridge\SessionAdminBridge();
+Websocket::attachTabManager($tabs);   // presencia + aviso de pérdida, para el usuario de la sesión
+$session->setTabHandler($tabs);
+$session->autoCleanupTabs = 1800;
+$session->activateSession();
 ```
 
-`tabmanager` sigue siendo el respaldo cuando el websocket no está disponible. Es una dependencia sugerida.
+- **Presencia** (`TabManagerPresence`, la `TabPresenceInterface` de tabmanager). La limpieza le pregunta al registro, en
+  una sola consulta, cuándo dio señales de vida cada tab. Un tab conectado (renovó hace menos de 2 × `refresh_seconds`)
+  cuenta como vivo **ahora**: no se borra aunque esté oculto, inactivo por una recarga o con un plazo de limpieza menor
+  que el intervalo de renovación. Un tab sin conexión, o que el websocket nunca vio, sigue la regla de tabmanager (se
+  borra si su latido lo dejó inactivo y pasó el plazo): tras una caída de Centrifugo, un tab que aún no se reconecta no
+  se borra solo porque otro ya renovó.
+- **Solo los tabs del usuario de la sesión** (`Session::identity()`): un id ajeno no aparece y tabmanager le aplica su
+  regla. Sin usuario, la presencia no afirma nada.
+- **El tenant debe estar fijado cuando corre la limpieza** (dentro de `activateSession()`), o sea con
+  `Tenant::resolveUsing(...)` desde la sesión. Si la app lo fija solo con el middleware `ResolveTenant`, que corre
+  después, no hay usuario al limpiar: la presencia y el aviso quedan inactivos y tabmanager sigue con su regla.
+- **Si Centrifugo está caído** (ningún tab de nadie renovó en 2 × `refresh_seconds`), la presencia se declara no
+  confiable y tabmanager vuelve a su regla de siempre (R4). En el navegador, el latido HTTP vuelve en cuanto se pierde
+  la conexión.
+- **Aviso de pérdida** (`SessionLostNotifier`). Cada tab que la limpieza borra recibe
+  `{type: 'tabmanager', event: 'session_lost'}` por su canal `tab:`. Solo se encola: con `Websocket::flushAfterResponse()`
+  (sección 1) sale al terminar la petición; si no, con `websocket:maintain`.
+- `attachTabManager()` necesita `Websocket::use()` antes. Las piezas sueltas: `$tabs->setPresence(TabManagerPresence::forSession())`
+  y `$tabs->onTabsRemoved(new SessionLostNotifier($publisher, Session::identity(...)))`.
+
+En el navegador, carga `assets/exhaust-websocket-tabmanager.js` después del cliente y conecta el puente **antes de**
+`ws.start()`:
+
+```html
+<script src="/seba1rx_tabmanagerclient.js"></script>
+<script src="/exhaust-websocket.js"></script>
+<script src="/exhaust-websocket-tabmanager.js"></script>
+<script>
+    const ws = new ExhaustWebsocket({ url, ticketUrl: '/websocket/ticket', headers });   // sin tabId: usa el de tabmanager
+    ExhaustWebsocket.bridgeTabManager(ws, TabManagerClient);
+    document.addEventListener('tabmanager:session-lost', () => { /* avisar al usuario y recargar */ });
+    TabManagerClient.ready.then(() => ws.start());
+</script>
+```
+
+- Mientras el websocket está conectado, el latido HTTP de tabmanager se detiene; al perder la conexión vuelve como
+  respaldo, y en cada reconexión tabmanager comprueba si el tab conserva sus datos (`useLiveness`).
+- El aviso `session_lost` dispara `tabmanager:session-lost` en el momento (`TabManagerClient.sessionLost()`), sin esperar
+  a que el tab vuelva a estar visible.
+- Lo que llega por un canal no es de confianza: el puente acepta solo esa forma exacta y solo por el canal `tab:` de ese
+  mismo tab, con el id de tabmanager. Lo demás se ignora y se avisa con el evento `tabmanager_rejected` (`detail.reason`).
+- El cliente toma el id del tab de tabmanager (no le pases `tabId`): la presencia y el aviso van por ese id.
+
+**No verificado:** la suspensión real de un tab por el navegador (Memory Saver, `chrome://discards`, móvil). Las pruebas
+simulan el tab oculto y la conexión perdida.
+
+### `TabReaper` (compatibilidad)
+
+Antes de tabmanager 1.3, `TabReaper::reap($who, new TabManagerIndex($tabManager))` marcaba como inactivos los tabs que el
+registro daba por vencidos (más del plazo de gracia, `tab_grace_seconds`), dentro de una petición de la sesión. Sigue
+disponible, pero con tabmanager ≥ 1.3 se prefiere `attachTabManager()`: decide la propia limpieza de tabmanager y el tab
+borrado se entera en el momento.
 
 ## 10. Límites de frecuencia y CSRF
 

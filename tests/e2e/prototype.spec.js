@@ -542,7 +542,7 @@ test.describe('puente con engeen.js', () => {
         const ana = await open(await device(browser), 'acme.ana');
         expect((await http(ana, 'POST', '/push', { toast: 'aviso', log: 'x', html: 'y' })).status).toBe(200);
         await expect(ana.locator('#toasts .toast')).toHaveCount(1);
-        // `Engeen.executeCommands` termina llamando a `close()` del driver cuando la respuesta no trae `dialog`
+        // antes de exhaust 1.9.1, `Engeen.executeCommands` llamaba a `close()` del driver si la respuesta no traía `dialog`
         expect(await ana.evaluate(() => window.demo.dialogsClosed ?? 0)).toBe(0);
     });
 
