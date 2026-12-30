@@ -9,6 +9,8 @@ use Exhaust\Health\Health;
 use Exhaust\Http\Pipeline;
 use Exhaust\Logging\Log;
 use Exhaust\Scheduling\Schedule;
+use ExhaustWebsocket\Tabs\SessionLostNotifier;
+use Seba1rx\TabManager\TabManager;
 
 /**
  * Punto de acceso estático a los servicios, como `Tenant` o `Queue` en exhaust: los controladores y middlewares de
@@ -109,6 +111,29 @@ final class Websocket
             }
             $services->publisher->flush();
         });
+    }
+
+    /**
+     * Conecta `seba1rx/tabmanager` (≥ 1.3) con el websocket, para el usuario de la sesión:
+     * - `setPresence()`: `cleanupInactiveTabs()` consulta el registro de tabs y no borra un tab oculto o recargándose
+     *   que sigue conectado (`TabManagerPresence`). Sin renovaciones recientes, tabmanager sigue con su latido (R4).
+     * - `onTabsRemoved()`: cada tab borrado recibe `{type: 'tabmanager', event: 'session_lost'}` por su canal `tab:`
+     *   (`SessionLostNotifier`); en el navegador, `ExhaustWebsocket.bridgeTabManager()` dispara la pérdida de sesión.
+     *
+     * Puede llamarse antes de abrir la sesión: el usuario se lee en cada limpieza. El aviso solo se encola; con
+     * `flushAfterResponse()` sale al terminar la petición, si no con `websocket:maintain`.
+     *
+     *   $tabs = new SessionAdminBridge();
+     *   Websocket::attachTabManager($tabs);
+     *   $session->setTabHandler($tabs);
+     *
+     * @param TabManager $manager Gestor de tabs de la petición (p. ej. el `SessionAdminBridge` de sessionadmin).
+     * @return void
+     */
+    public static function attachTabManager(TabManager $manager): void
+    {
+        $manager->setPresence(TabManagerPresence::forSession());
+        $manager->onTabsRemoved(new SessionLostNotifier(self::services()->publisher, Session::identity(...)));
     }
 
     /**

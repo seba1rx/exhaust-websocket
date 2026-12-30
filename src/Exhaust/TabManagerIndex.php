@@ -13,7 +13,8 @@ use Seba1rx\TabManager\TabManager;
  *
  *   Websocket::services()->reaper->reap(Session::identity(), new TabManagerIndex($tabManager));
  *
- * Requiere `seba1rx/tabmanager` (sugerido, no obligatorio).
+ * Requiere `seba1rx/tabmanager` (sugerido, no obligatorio). Con tabmanager ≥ 1.3 se prefiere `Websocket::attachTabManager()`
+ * (presencia y aviso de pérdida); esto queda por compatibilidad.
  */
 final class TabManagerIndex implements TabIndex
 {

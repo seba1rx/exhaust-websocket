@@ -16,6 +16,10 @@ use ExhaustWebsocket\Identity;
  *
  * Con el servicio websocket sano manda el registro; si no, no hace nada y el gestor sigue con sus propias reglas
  * (`tabmanager` queda como respaldo). Los tabs que el websocket nunca vio también quedan para el gestor.
+ *
+ * Con `seba1rx/tabmanager` ≥ 1.3 se prefiere la presencia (`Websocket::attachTabManager()` o
+ * `setPresence(TabManagerPresence::forSession())`): decide tabmanager en su propia limpieza y avisa al tab borrado.
+ * Este componente se mantiene por compatibilidad y para gestores de tabs sin presencia.
  */
 final class TabReaper
 {
